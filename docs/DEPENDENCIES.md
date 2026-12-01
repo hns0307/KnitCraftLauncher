@@ -27,6 +27,8 @@
 
 Electron45包不再包含自动postinstall，CI和复现需要显式`pnpm exec install-electron`；其install.js使用包内checksums.json校验发行下载。pnpm12的构建许可采用allowBuilds，仅放行esbuild；未使用全局允许脚本。依据：[pnpm构建设置](https://pnpm.io/settings/build)。
 
+2026-12-01，ESLint 的间接开发依赖 `cross-spawn` 在既有 `^7.0.6` 范围内由 `7.0.6` 更新至 `7.1.2`，以修复 Windows CI 漏洞审计报告的严重漏洞。新版本为 MIT 许可证，沿用原有传递依赖。 [GitHub 漏洞公告](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
+
 ## Mod 声明解析依赖（2026-10-26）
 
 用户已在四加载器与 Mod 管理方案中明确批准采用 `smol-toml 1.9.0`，用于解析 Forge/NeoForge JAR 内的标准 TOML 声明，不使用正则模拟 TOML。npm 官方 registry 记录的固定版本解包体积为 139963 字节，许可证为 BSD-3-Clause，无声明的运行时依赖；包由 squirrelchat/smol-toml 上游维护。安装后 `pnpm audit --prod` 报告 0 个已知漏洞，仓库许可证检查识别 128 个包、无待审例外。固定版本的 registry integrity 为 `sha512-hpd+HLON7HdZXqYchMM/+LaTTbdK0AU3NngIJ4KVyWbY9bfQqdL9cD+4yf6dUoU2Ap4VsU0JkQi6FxAI1B2mXQ==`。
