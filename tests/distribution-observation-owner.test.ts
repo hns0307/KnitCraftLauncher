@@ -5,9 +5,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { TargetAdapter } from '../src/ipc/task-targets.js';
 import { DistributionObservationOwner } from '../src/main/distribution-observation.js';
+import { DistributionRunnerError } from '../src/services/distribution/runner.js';
 import { DistributionStore } from '../src/services/distribution/store.js';
+import { DistributionTransactionError } from '../src/services/distribution/transaction-record.js';
 import type { ModInstallTaskService } from '../src/services/mods/install-tasks.js';
 import type { ModTaskService } from '../src/services/mods/tasks.js';
+import { InstanceContractError } from '../src/shared/contracts/instances.js';
 import { modReadyInstance } from './fixtures/mod-ready-instance.js';
 import { admittedExecutionFixture } from './helpers/distribution-admitted-execution-fixture.js';
 
@@ -51,8 +54,12 @@ test('the application owner reconciles persisted admissions before exposing task
       await update(...args);
       throw new Error('lost cancellation acknowledgement');
     };
-    assert.equal(await owner.cancelQueued(rootId, pending.taskId), true);
-    assert.equal(await owner.cancelQueued(rootId, pending.taskId), true);
+    const executionCancels: string[] = [];
+    const runtime = { cancel: async (taskId: string) => { executionCancels.push(taskId); } };
+    const unexpectedFallback = async () => assert.fail('Distribution task reached the game task owner');
+    await owner.cancel(rootId, pending.taskId, runtime, unexpectedFallback);
+    await owner.cancel(rootId, pending.taskId, runtime, unexpectedFallback);
+    assert.deepEqual(executionCancels, []);
     assert.equal(writes, 1);
     assert.equal((await owner.get(rootId, pending.taskId))?.snapshot.state, 'cancelled');
     await assert.rejects(fixture.client.claimDistributionTask(rootId, proposalId, pending.inputDigest, pending.taskId), { code: 'NEEDS_RECOVERY' });
@@ -62,7 +69,23 @@ test('the application owner reconciles persisted admissions before exposing task
     const binding = (await fixture.client.readDistributionTaskProjections(rootId)).find(row => row.task.taskId === fixture.accepted.taskId);
     assert.ok(binding);
     await fixture.client.claimDistributionTask(rootId, binding.proposalId, binding.payloadDigest, binding.task.taskId);
-    await assert.rejects(owner.cancelQueued(rootId, binding.task.taskId), { code: 'INVALID_TASK_STATE' });
+    const runningId = binding.task.taskId;
+    await assert.rejects(owner.cancel(rootId, runningId, undefined, unexpectedFallback), { code: 'INVALID_TASK_STATE' });
+    await owner.cancel(rootId, runningId, runtime, unexpectedFallback);
+    for (const [failure, code] of [
+      [new DistributionRunnerError('CANCEL_TOO_LATE'), 'CANCEL_TOO_LATE'],
+      [new DistributionTransactionError('CANCEL_TOO_LATE'), 'CANCEL_TOO_LATE'],
+      [new DistributionRunnerError('NEEDS_RECOVERY'), 'NEEDS_RECOVERY'],
+      [new Error('CANCEL_TOO_LATE'), 'NEEDS_RECOVERY'],
+    ] as const) {
+      const rejectedRuntime = { cancel: async () => { throw failure; } };
+      await assert.rejects(owner.cancel(rootId, runningId, rejectedRuntime, unexpectedFallback), { name: 'InstanceContractError', code });
+    }
+
+    const game = await fixture.client.accept(rootId, randomUUID(), 'launch', 'a'.repeat(64));
+    const gameError = new InstanceContractError('INVALID_TASK_STATE');
+    await assert.rejects(owner.cancel(rootId, game.taskId, runtime, async () => { throw gameError; }), error => error === gameError);
+    assert.deepEqual(executionCancels, [runningId]);
     assert.equal((await owner.get(rootId, binding.task.taskId))?.snapshot.state, 'running');
     assert.equal(writes, 1);
     await assert.rejects(owner.list(randomUUID()), { code: 'ROOT_UNAVAILABLE' });

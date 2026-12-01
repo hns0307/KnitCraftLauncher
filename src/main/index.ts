@@ -34,12 +34,9 @@ import { InstallerService } from '../services/install/installer.js';
 import { InstallerAdapter } from '../ipc/installer-adapter.js';
 import { handleInstances } from '../ipc/instances.js';
 import { TargetAdapter } from '../ipc/task-targets.js';
-import { DistributionObservationOwner } from './distribution-observation.js';
+import { DistributionObservationOwner, observeDistribution } from './distribution-observation.js';
 import { configuredDistributionRuntime } from './distribution-runtime.js';
 import type { DistributionRuntime } from './distribution-runtime.js';
-import { DistributionRunnerError } from '../services/distribution/runner.js';
-import { DistributionTransactionError } from '../services/distribution/transaction-record.js';
-import { DistributionTaskViewError } from '../services/distribution/task-views.js';
 import { TARGET_CAPABILITY, TARGET_CHANNEL } from '../shared/contracts/task-targets.js';
 import { instanceFailure } from '../shared/contracts/instances.js';
 import { exactObject, UUID_PATTERN } from '../shared/contracts/handshake.js';
@@ -183,17 +180,6 @@ let distributionRuntime: DistributionRuntime | undefined;
 const distributionExecutionOwners = new DistributionExecutionOwners(() => new DistributionExecutionAdapter(distributionRuntime?.backend.document()));
 let distributionFetch: typeof fetch | undefined;
 let distributionObservation: DistributionObservationOwner | undefined;
-
-async function observeDistribution<T>(read: () => Promise<T>): Promise<T> {
-  try { return await read(); }
-  catch (error) {
-    if (error instanceof InstanceContractError) throw error;
-    if (error instanceof DistributionTaskViewError && (error.code === 'NEEDS_RECOVERY' || error.code === 'ROOT_UNAVAILABLE')) {
-      throw new InstanceContractError(error.code);
-    }
-    throw new InstanceContractError('UNAVAILABLE');
-  }
-}
 
 /** Revokes remote views and read-only previews when the owner document goes away. */
 function revokeExtensions(id: number, documentGone = true): void {
@@ -379,28 +365,15 @@ else void app.whenReady().then(async () => {
       get: async (root, id) => await games.get(root, id) ?? await resourceTasks.get(root, id) ?? await modTasks?.get(root, id) ?? await installations?.taskView(root, id)
         ?? await observeDistribution(() => observation.get(root, id)),
       list: async root => [...await games.list(root), ...await resourceTasks.list(root), ...(modTasks ? await modTasks.list(root) : []), ...(installations ? await installations.list(root) : []), ...await observeDistribution(() => observation.list(root))],
-      cancel: async (root, id) => { if (installations && await installations.taskView(root, id)) {
-        try { await installations.cancel(id); }
-        catch (error) { throw new InstanceContractError(error instanceof ModContractError && error.code === 'CANCEL_TOO_LATE' ? 'CANCEL_TOO_LATE'
-          : error instanceof ModContractError && error.code === 'NEEDS_RECOVERY' ? 'NEEDS_RECOVERY' : 'INVALID_TASK_STATE'); }
-      }
-        else if (modTasks && await modTasks.get(root, id)) await modTasks.cancel(root, id);
+      cancel: async (root, id) => {
+        if (installations && await installations.taskView(root, id)) {
+          try { await installations.cancel(id); }
+          catch (error) { throw new InstanceContractError(error instanceof ModContractError && error.code === 'CANCEL_TOO_LATE' ? 'CANCEL_TOO_LATE'
+            : error instanceof ModContractError && error.code === 'NEEDS_RECOVERY' ? 'NEEDS_RECOVERY' : 'INVALID_TASK_STATE'); }
+        } else if (modTasks && await modTasks.get(root, id)) await modTasks.cancel(root, id);
         else if (await resourceTasks.get(root, id)) await resourceTasks.cancel(root, id);
-        else {
-          try {
-            if (!await observeDistribution(() => observation.cancelQueued(root, id))) await games.cancel(root, id);
-          } catch (error) {
-            if (!distributionRuntime || !(error instanceof InstanceContractError) || error.code !== 'INVALID_TASK_STATE'
-              || (await repository.get(root, id))?.kind !== 'distribution-install') throw error;
-            try { await distributionRuntime.cancel(id); }
-            catch (failure) {
-              if ((failure instanceof DistributionRunnerError || failure instanceof DistributionTransactionError) && failure.code === 'CANCEL_TOO_LATE') {
-                throw new InstanceContractError('CANCEL_TOO_LATE');
-              }
-              throw new InstanceContractError('NEEDS_RECOVERY');
-            }
-          }
-        } },
+        else await observation.cancel(root, id, distributionRuntime, () => games.cancel(root, id));
+      },
     });
   } catch { /* Show a redacted unavailable state; never recreate a damaged repository. */ }
   if (storage?.supportsModTargets && mods && modInstalls && installerAdapter) targetAdapter = new TargetAdapter(storage, mods, modInstalls, distributionObservation);

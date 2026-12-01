@@ -1,13 +1,26 @@
 import { DistributionStore } from '../services/distribution/store.js';
 import { DistributionAdmissionReconciler } from '../services/distribution/reconciliation.js';
+import { DistributionRunnerError } from '../services/distribution/runner.js';
 import { DistributionTaskViewError, DistributionTaskViewProvider } from '../services/distribution/task-views.js';
 import { ensureChildDirectory } from '../services/install/instance-files.js';
 import type { StorageClient } from '../services/workers/storage-client.js';
 import { InstanceContractError } from '../shared/contracts/instances.js';
 import { createExecution } from '../core/task/machine.js';
-import { transactionDigest } from '../services/distribution/transaction-record.js';
+import { DistributionTransactionError, transactionDigest } from '../services/distribution/transaction-record.js';
 import { openDistributionRuntime } from './distribution-runtime.js';
 import type { DistributionRuntime, DistributionRuntimeConfiguration } from './distribution-runtime.js';
+
+/** Maps distribution observation failures to the shared instance task contract. */
+export async function observeDistribution<T>(read: () => Promise<T>): Promise<T> {
+  try { return await read(); }
+  catch (error) {
+    if (error instanceof InstanceContractError) throw error;
+    if (error instanceof DistributionTaskViewError && (error.code === 'NEEDS_RECOVERY' || error.code === 'ROOT_UNAVAILABLE')) {
+      throw new InstanceContractError(error.code);
+    }
+    throw new InstanceContractError('UNAVAILABLE');
+  }
+}
 
 /** Application owner of the private ledger and its startup reconciliation barrier. */
 export class DistributionObservationOwner {
@@ -70,8 +83,26 @@ export class DistributionObservationOwner {
     })();
   }
 
+  /** Routes queued and executing distribution cancellations, with a fallback for other tasks. */
+  async cancel(rootId: string, taskId: string, runtime: Pick<DistributionRuntime, 'cancel'> | undefined,
+    fallback: () => Promise<void>): Promise<void> {
+    try {
+      if (!await observeDistribution(() => this.cancelQueued(rootId, taskId))) await fallback();
+    } catch (error) {
+      if (!runtime || !(error instanceof InstanceContractError) || error.code !== 'INVALID_TASK_STATE'
+        || (await this.storage.get(rootId, taskId))?.kind !== 'distribution-install') throw error;
+      try { await runtime.cancel(taskId); }
+      catch (failure) {
+        if ((failure instanceof DistributionRunnerError || failure instanceof DistributionTransactionError) && failure.code === 'CANCEL_TOO_LATE') {
+          throw new InstanceContractError('CANCEL_TOO_LATE');
+        }
+        throw new InstanceContractError('NEEDS_RECOVERY');
+      }
+    }
+  }
+
   /** Cancels only a proven never-started distribution task using the task store's revision CAS. */
-  cancelQueued(rootId: string, taskId: string): Promise<boolean> {
+  private cancelQueued(rootId: string, taskId: string): Promise<boolean> {
     if (this.closed) return Promise.reject(new DistributionTaskViewError('UNAVAILABLE'));
     const key = `${rootId}/${taskId}`;
     const pending = this.cancellations.get(key);
