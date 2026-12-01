@@ -50,3 +50,18 @@ OUCL 是面向高校社团的 Minecraft Java 版桌面启动器。本规则适�
 - 拉取请求的 Windows CI 分别报告工程检查、运行时与 EXE 打包、漏洞与许可证审计。复现 Electron 运行时检查前，按工作流运行 `pnpm exec install-electron`。[CI 工作流](.github/workflows/ci.yml)
 - 纯文档改动核对相对链接、路径、引用的命令和批准记录，运行 `git diff --check`。按实际改动同步任务状态、决策、ADR 或接口文档，保留历史证据。
 - 提交和 PR 使用 Conventional Commits，说明变更范围、实际运行的命令及结果。区分静态检查、夹具、实机验证与用户验收，注明失败或跳过项及原因。
+
+## 7. 创建与分类 GitHub Issue
+
+1. **查重并写清验收。** 创建前搜索已有 Issue，发现同一问题时在原 Issue 补充证据。新 Issue 的标题概括问题或目标，正文说明背景、范围和可验证的验收条件。缺陷报告补充受影响版本、复现步骤、预期行为和实际结果。
+2. **设置里程碑。** 已排期的 Issue 归入与目标版本或维护主题匹配的开放里程碑。已有明确交付目标且需要新建里程碑时，写明范围和验收条件，交付日期已确定时设置截止日期。尚未排期时，在正文说明归属待定，排期确定后补填。[仓库里程碑](https://github.com/hns0307/OUCL/milestones)
+3. **选择主类型标签。** 按 Issue 的主要目的选择一个现有类型标签。按实际影响补充 `area:*` 和 `platform:*` 标签，例如 `area:launch` 和 `platform:windows`。[仓库标签](https://github.com/hns0307/OUCL/labels)
+
+   | 类型标签 | 适用场景 |
+   | --- | --- |
+   | `bug` | 现有功能缺陷或回归 |
+   | `enhancement` | 新增功能或改进现有功能与实现 |
+   | `documentation` | 文档、示例或协作规则的调整 |
+   | `question` | 答疑、信息补充或需求澄清 |
+
+4. **核对分类并关联交付。** 创建后核对实际保存的里程碑和主类型标签。完整解决 Issue 的 PR 在正文使用 `Closes #编号`。部分交付使用 `Refs #编号`。
