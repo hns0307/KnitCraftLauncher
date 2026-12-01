@@ -4,6 +4,8 @@
 
 ## 1. 使用方式与状态
 
+2026-12-01 Windows CI 维护按 G2 执行。验收以 GitHub Actions 的应用检查、Windows 运行时与 EXE 打包、依赖审计作业结果为准。 [#32](https://github.com/hns0307/OUCL/issues/32)
+
 ### 当前授权范围（每次开发首先核对）
 
 2026-10-28交付记录：本次界面目标已实现；512项510 PASS/0 FAIL/2原有SKIP、类型/lint/build、隔离Electron交互及重开验证通过，外网0。论坛前端适配接口/持久草稿、外观/图标/布局和拖动见根docs/contracts/DESKTOP_UI.md；预览EXE release/OUCL-0.3.0-ui-20261028.exe本地打包/静态嵌入验证通过，353280字节，不称EXE冷热验证或完整0.3交付。既有Mod/加载器实机和main合并缺项不覆盖，最终证据见根docs/validation/UI-20261028/REPORT.md。

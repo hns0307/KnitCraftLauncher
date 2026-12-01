@@ -1,21 +1,74 @@
 name: engineering-checks
-on: [push, pull_request]
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   checks:
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: '24'
-      - name: Install pinned pnpm
-        run: npm install --global pnpm@12.3.4
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec install-electron
-      - run: pnpm check
-      - run: pnpm test:bootstrap
-      - run: pnpm test:spikes
-      - run: pnpm test:electron-sqlite
-      - run: pnpm test:workers-runtime
-      - run: pnpm audit --audit-level=high
-      - run: pnpm audit:licenses
+          persist-credentials: false
+      - &setup-node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+      - &setup-pnpm
+        name: Install pinned pnpm
+        run: npm install --global (node -p "require('./package.json').packageManager")
+      - &install
+        name: Install locked dependencies
+        id: install
+        run: pnpm install --frozen-lockfile
+      - name: Type check, lint, test with coverage, and build
+        run: pnpm check
+
+  windows-runtime:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *setup-node
+      - *setup-pnpm
+      - *install
+      - name: Test storage and trust fixtures
+        run: pnpm test:spikes
+      - name: Test the Windows bootstrapper
+        run: pnpm test:bootstrap
+      - name: Install the pinned Electron runtime
+        run: pnpm exec install-electron
+      - name: Test SQLite recovery in Electron
+        run: pnpm test:electron-sqlite
+      - name: Test worker behavior in Electron
+        run: pnpm test:workers-runtime
+      - name: Build the Windows EXE
+        run: pnpm package:exe
+
+  dependency-audit:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *setup-node
+      - *setup-pnpm
+      - *install
+      - name: Audit for high-severity vulnerabilities
+        run: pnpm audit --audit-level=high
+      - name: Audit installed dependency licenses
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          OUCL_DEPENDENCY_EVIDENCE: ${{ runner.temp }}/oucl-dependency-audit
+        run: pnpm audit:licenses
