@@ -58,19 +58,21 @@ export async function verifyLaunchInputs(runtime: Runtime, record: RecordEnvelop
     if (!loader.processors) throw new GameProcessError('NEEDS_RECOVERY');
     await verifyProcessorOutputs(directories.libraries, loader.processors, runtime.hashes, signal); check();
   }
+  // FileViewService writes links to the canonical store path, even when the selected root uses an 8.3 alias.
+  const storeDirectory = nativeBaseline ? await guardDirectory(layout.storeDirectory) : layout.storeDirectory;
   const required = prepared.plan.views.filter(view => view.area !== 'assets' || view.path.startsWith('indexes/'));
   for (const view of required) {
     check();
     const receipt = record.data.receipts?.find(item => item.area === view.area && item.path === view.path && item.artifactId === view.artifactId);
     const artifact = prepared.plan.artifacts.find(item => item.artifactId === view.artifactId); const object = record.data.objects?.[view.artifactId];
     if (!receipt || !artifact || !object) throw new GameProcessError('NEEDS_RECOVERY');
-    const target = viewTarget(directories, view); await lstat(path.join(target.directory, target.relative));
+    const target = viewTarget(directories, view);
+    const file = path.join(target.directory, target.relative); const entry = await lstat(file);
     if (nativeBaseline) {
-      const file = path.join(target.directory, target.relative); const entry = await lstat(file);
-      const source = path.join(layout.storeDirectory, 'objects', 'sha256', object.digest.slice(0, 2), object.digest);
-      await guardDirectory(path.dirname(file));
+      const source = path.join(storeDirectory, 'objects', 'sha256', object.digest.slice(0, 2), object.digest);
+      const parent = await guardDirectory(path.dirname(file));
       if (receipt.mode === 'symlink') {
-        if (!entry.isSymbolicLink() || path.resolve(path.dirname(file), await readlink(file)) !== source) throw new GameProcessError('NEEDS_RECOVERY');
+        if (!entry.isSymbolicLink() || path.resolve(parent, await readlink(file)) !== source) throw new GameProcessError('NEEDS_RECOVERY');
         await guardDirectory(path.dirname(source));
         const origin = await lstat(source); if (!origin.isFile() || origin.isSymbolicLink()) throw new GameProcessError('NEEDS_RECOVERY');
       } else if (!entry.isFile() || entry.isSymbolicLink() || entry.nlink !== 1) throw new GameProcessError('NEEDS_RECOVERY');
@@ -83,7 +85,7 @@ export async function verifyLaunchInputs(runtime: Runtime, record: RecordEnvelop
   }
   const archives = prepared.plan.natives.map(native => {
     const object = record.data.objects?.[native.artifactId]; if (!object) throw new GameProcessError('NEEDS_RECOVERY');
-    return { file: path.join(layout.storeDirectory, 'objects', 'sha256', object.digest.slice(0, 2), object.digest), sha256: object.digest, size: object.size, exclude: native.exclude };
+    return { file: path.join(storeDirectory, 'objects', 'sha256', object.digest.slice(0, 2), object.digest), sha256: object.digest, size: object.size, exclude: native.exclude };
   });
   if (!nativeBaseline) {
     await prepareInstanceNatives(layout.versionDirectory, archives, runtime.extractor, runtime.hashes, signal); check();

@@ -61,6 +61,8 @@ TASK_PLAN 记录执行范围与证据，DECISIONS 记录授权；二者必须一
 
 当前根级已建立package.json、pnpm锁文件和CI。适用命令：`pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm build`（合并为`pnpm check`）、`pnpm test:spikes`、`pnpm test:electron-sqlite`、`pnpm audit --audit-level=high`、`pnpm audit:licenses`、`pnpm smoke`、`pnpm package:dir`、`pnpm smoke:package`。必须以实际执行证据报告，不把CI配置当成远端运行通过。A1-01起已在pnpm test中启用core编译模块行/分支/函数各≥85%门槛，测试自身与IO脚本不计入该覆盖率。
 
+`engineering-checks` 在拉取请求、`main` 更新和手动触发时运行。Windows 的 `checks` 作业执行 `pnpm check`，`windows-runtime` 作业验证 Bootstrap、Electron、存储夹具和 `pnpm package:exe`，`dependency-audit` 作业检查高危漏洞及 Windows 已安装依赖的许可证。三个作业独立报告结果。 [CI 工作流](../../.github/workflows/ci.yml)
+
 记录环境、文件快照或提交、输入、真实命令/步骤、预期与实际结果；使用 TASK_PLAN §6 模板。没有运行、只有mock或缺生产条件的能力不标生产通过。执行交付与用户验收分开，Codex 不替用户签署验收。
 
 提交/PR 使用Conventional Commits，并附变更范围及验证结果。提交时只包含当前授权文件，不将用户已有未跟踪内容一并纳入。每个增量报告文件、验证、剩余问题与下一步；沿用最新1A限定阶段授权持续推进到真实下载/启动闭环，不把子任务交付当作整体目标完成，也不自动开始未授权后续阶段。
