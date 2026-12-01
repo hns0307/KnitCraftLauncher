@@ -10,6 +10,8 @@
 
 ### 当前授权范围（每次开发首先核对）
 
+2026-12-01 G2 维护增量。下载页在安装任务失败或取消后允许按原配置重试，原任务保留在任务中心。`node scripts/install-retry-ui.mjs` 已在隔离 Electron 45 界面验证表单保留、请求身份和历史记录。 [#39](https://github.com/hns0307/OUCL/issues/39)
+
 2026-12-01 G2 维护增量。在分发主进程模块收敛排队取消、执行取消交接和错误映射。基于 #29 修复后的 `main` 交付。本地 Linux 类型检查、Lint、构建及隔离 Electron 45.0.0 启动和正常退出已通过，Windows `pnpm check` 由拉取请求 CI 验收。 [#30](https://github.com/hns0307/OUCL/issues/30)
 
 2026-12-01 G2 维护增量 [#29](https://github.com/hns0307/OUCL/issues/29)：修复 Windows 下已安装文件的启动前只读复验，验证路径别名与现有四项安装、启动和会话回归。验收使用同一次 Windows `engineering-checks` 的 `pnpm check` 及后续步骤。通过拉取请求交付。
