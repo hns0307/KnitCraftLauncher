@@ -546,3 +546,7 @@
 ## 2026-12-01 Windows 安装与启动回归修复
 
 用户明确要求“完成Issue29，完成后提交pt”。本次 G2 维护授权覆盖 [#29](https://github.com/hns0307/OUCL/issues/29) 的 Windows 启动前复验修复、回归验证及拉取请求提交。
+
+## 2026-12-01 仓库协作规则审查
+
+用户要求检查现有 AGENTS.md，判断哪些内容需要删除、补充或修改，发现问题后提交 issue 和 PR。本次授权限于协作规则及配套文档维护。[审批说明问题 #35](https://github.com/hns0307/OUCL/issues/35) · [工程指引问题 #36](https://github.com/hns0307/OUCL/issues/36)
