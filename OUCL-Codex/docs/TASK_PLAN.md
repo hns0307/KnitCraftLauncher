@@ -10,6 +10,8 @@
 
 ### 当前授权范围（每次开发首先核对）
 
+2026-12-01 G2 维护增量。在分发主进程模块收敛排队取消、执行取消交接和错误映射。基于 #29 修复后的 `main` 交付。本地 Linux 类型检查、Lint、构建及隔离 Electron 45.0.0 启动和正常退出已通过，Windows `pnpm check` 由拉取请求 CI 验收。 [#30](https://github.com/hns0307/OUCL/issues/30)
+
 2026-12-01 G2 维护增量 [#29](https://github.com/hns0307/OUCL/issues/29)：修复 Windows 下已安装文件的启动前只读复验，验证路径别名与现有四项安装、启动和会话回归。验收使用同一次 Windows `engineering-checks` 的 `pnpm check` 及后续步骤。通过拉取请求交付。
 
 2026-10-28交付记录：本次界面目标已实现；512项510 PASS/0 FAIL/2原有SKIP、类型/lint/build、隔离Electron交互及重开验证通过，外网0。论坛前端适配接口/持久草稿、外观/图标/布局和拖动见根docs/contracts/DESKTOP_UI.md；预览EXE release/OUCL-0.3.0-ui-20261028.exe本地打包/静态嵌入验证通过，353280字节，不称EXE冷热验证或完整0.3交付。既有Mod/加载器实机和main合并缺项不覆盖，最终证据见根docs/validation/UI-20261028/REPORT.md。

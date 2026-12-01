@@ -550,3 +550,7 @@
 ## 2026-12-01 仓库协作规则审查
 
 用户要求检查现有 AGENTS.md，判断哪些内容需要删除、补充或修改，发现问题后提交 issue 和 PR。本次授权限于协作规则及配套文档维护。[审批说明问题 #35](https://github.com/hns0307/OUCL/issues/35) · [工程指引问题 #36](https://github.com/hns0307/OUCL/issues/36)
+
+## 2026-12-01 主进程任务取消维护
+
+用户明确要求“完成issue30并提交pr”。本次 G2 维护授权覆盖 [#30](https://github.com/hns0307/OUCL/issues/30) 的分发任务取消重构、回归验证及拉取请求提交。
