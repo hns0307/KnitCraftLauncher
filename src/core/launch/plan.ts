@@ -3,6 +3,8 @@ import type { GameLayout } from '../path/layout.js';
 import { substituteArguments } from '../version/arguments.js';
 import type { ResolvedClientVersion } from '../version/types.js';
 import { assetIndexAlias } from '../install/plan.js';
+import { isSupportedJavaMajor } from '../../shared/contracts/java-versions.js';
+import type { SupportedJavaMajor } from '../../shared/contracts/java-versions.js';
 
 export type LaunchPlanCode = 'JAVA_INCOMPATIBLE' | 'MEMORY_OUT_OF_RANGE' | 'INVALID_ACCOUNT' | 'ARGUMENT_CONFLICT' | 'ARGUMENT_LIMIT';
 /** Fixed, path-free planning errors; the service maps these to localized messages. */
@@ -18,7 +20,7 @@ export type LaunchIdentity = { gameName: string; uuid: string } & (
 
 export interface LaunchInput {
   version: ResolvedClientVersion; layout: GameLayout; classpath: readonly string[];
-  java: { javaId: string; major: 8 | 17 | 21; architecture: 'x64' };
+  java: { javaId: string; major: SupportedJavaMajor; architecture: 'x64' };
   account: { gameName: string; uuid: string };
   assets: { virtual: boolean; indexId?: string }; memoryMiB: number; launcherVersion: string;
 }
@@ -32,7 +34,7 @@ export function planOfflineLaunch(input: LaunchInput): LaunchPlan {
 /** Builds the JVM arguments from a verified, provider-bound account and installation. */
 export function planLaunch(input: Omit<LaunchInput, 'account'> & { account: LaunchIdentity }): LaunchPlan {
   const { version, layout, java, account } = input;
-  if (![8, 17, 21].includes(java.major) || java.major !== version.javaMajor || java.architecture !== 'x64'
+  if (!isSupportedJavaMajor(java.major) || java.major !== version.javaMajor || java.architecture !== 'x64'
     || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(java.javaId)) throw new LaunchPlanError('JAVA_INCOMPATIBLE');
   if (!Number.isSafeInteger(input.memoryMiB) || input.memoryMiB < 512 || input.memoryMiB > 65536) throw new LaunchPlanError('MEMORY_OUT_OF_RANGE');
   if (!account.gameName || account.gameName.length > 80 || /[\p{C}]/u.test(account.gameName)

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { memoryLimitDetail, MESSAGES } from '../shared/locales/messages.js';
+import { installAlternativeLabel, installJavaDetail, memoryLimitDetail, MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
+import type { InstallRequirements } from '../shared/contracts/catalog.js';
+import { isSupportedJavaMajor } from '../shared/contracts/java-versions.js';
 import type { InstallStage, InstanceBridge, TaskSnapshot } from '../shared/contracts/instances.js';
 import { TaskObserverPool } from './task-observer.js';
 import type { TaskObservation } from './task-observer.js';
@@ -90,17 +92,25 @@ export function InstallTask({ initial, onSettled }: { initial: TaskSnapshot; onS
   </article>;
 }
 
-/** Connects the approved vanilla instance/task flow; all network, files and process work stays behind preload. */
 const ALL_LOADERS: readonly LoaderKind[] = ['fabric', 'quilt', 'forge', 'neoforge'];
 const LOADER_NAMES = { fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' };
+const VANILLA_ALTERNATIVE = '1.20.1';
+type RequirementsCheck = { versionId: string; refresh: number } & ({ data: InstallRequirements } | { error: MessageKey });
+type LoaderCatalog = { key: string } & ({ items: LoaderVersionItem[] } | { error: MessageKey });
 
-export function InstallPanel({ enabled, loadersEnabled, rootId, versionId, loaderKinds = ALL_LOADERS }: { enabled: boolean; loadersEnabled: boolean; loaderKinds?: readonly LoaderKind[]; rootId: string | undefined; versionId: string | undefined }) {
+/** Checks the selected combination before requesting an instance installation. */
+export function InstallPanel({ enabled, loadersEnabled, rootId, versionId, onSelectVersion, loaderKinds = ALL_LOADERS }: {
+  enabled: boolean; loadersEnabled: boolean; loaderKinds?: readonly LoaderKind[]; rootId: string | undefined;
+  versionId: string | undefined; onSelectVersion: (versionId: string) => void;
+}) {
   const { settings, tasks, refreshGame } = useLauncher();
   const [displayName, setDisplayName] = useState(''); const [isolation, setIsolation] = useState<'on' | 'off'>('on');
   const [busy, setBusy] = useState(false); const [error, setError] = useState<MessageKey>();
   const [loader, setLoader] = useState<'vanilla' | LoaderKind>('vanilla');
-  const [loaderVersions, setLoaderVersions] = useState<LoaderVersionItem[]>([]); const [loaderVersion, setLoaderVersion] = useState(''); const [loaderBusy, setLoaderBusy] = useState(false);
-  const [loaderCatalogFor, setLoaderCatalogFor] = useState<string>(); const [loaderRefresh, setLoaderRefresh] = useState(0);
+  const [requirementsCheck, setRequirementsCheck] = useState<RequirementsCheck>();
+  const [requirementsRefresh, setRequirementsRefresh] = useState(0);
+  const [loadedCatalog, setLoadedCatalog] = useState<LoaderCatalog>();
+  const [loaderVersion, setLoaderVersion] = useState(''); const [loaderRefresh, setLoaderRefresh] = useState(0);
   const requestId = useRef<string | undefined>(undefined);
   const [acceptedTask, setAcceptedTask] = useState<{ requestId: string; taskId: string }>();
   const clearSubmission = useCallback(() => {
@@ -110,9 +120,17 @@ export function InstallPanel({ enabled, loadersEnabled, rootId, versionId, loade
   const availableLoader = loader === 'vanilla' || loadersEnabled && loaderKinds.includes(loader);
   const target = loader === 'vanilla' ? undefined : LOADER_INSTALL_TARGETS[loader];
   const loaderSupported = loader === 'vanilla' || !!versionId && canInstallLoaderMinecraft(loader, versionId);
-  const loadingCatalog = loader !== 'vanilla' && availableLoader && loaderSupported && loaderBusy;
-  const formError = versionId && availableLoader && !loaderSupported ? 'loaderVersionUnsupported' : error;
-  const catalogMatches = loader === 'vanilla' || loaderCatalogFor === `${loader}:${versionId}`;
+  const requirements = requirementsCheck?.versionId === versionId && requirementsCheck?.refresh === requirementsRefresh ? requirementsCheck : undefined;
+  const java = requirements && 'data' in requirements ? requirements.data : undefined;
+  const javaSupported = java !== undefined && isSupportedJavaMajor(java.javaMajor);
+  const catalogKey = `${loader}:${versionId}:${loaderRefresh}`;
+  const catalog = loadedCatalog?.key === catalogKey && javaSupported && availableLoader && loaderSupported ? loadedCatalog : undefined;
+  const loaderVersions = catalog && 'items' in catalog ? catalog.items : [];
+  const loaderReady = availableLoader && loaderSupported && (loader === 'vanilla' || loaderVersions.some(item => item.loaderVersion === loaderVersion));
+  const canSubmit = javaSupported && loaderReady && !!rootId && !!displayName.trim() && !busy && !acceptedTask;
+  const knownIncompatible = java !== undefined && !javaSupported || !availableLoader || !loaderSupported || !!catalog && 'items' in catalog && loaderVersions.length === 0;
+  const alternativeLoader = availableLoader && target && target.minecraftVersion !== versionId ? loader : 'vanilla';
+  const alternativeVersion = alternativeLoader === 'vanilla' ? VANILLA_ALTERNATIVE : LOADER_INSTALL_TARGETS[alternativeLoader].minecraftVersion;
   const retryableTaskListed = !!acceptedTask && tasks.some(task => task.taskId === acceptedTask.taskId && canRetryInstall(task));
   useEffect(() => { setDisplayName(versionId ?? ''); clearSubmission(); setError(undefined); }, [versionId, rootId, clearSubmission]);
   useEffect(() => { setIsolation(settings?.isolationDefault === false ? 'off' : 'on'); }, [versionId, settings?.isolationDefault]);
@@ -128,54 +146,88 @@ export function InstallPanel({ enabled, loadersEnabled, rootId, versionId, loade
     return observer.dispose;
   }, [acceptedTask, clearSubmission, enabled, retryableTaskListed, rootId]);
   useEffect(() => {
-    setLoaderCatalogFor(undefined); setLoaderVersions([]); setLoaderVersion('');
-    if (!window.oucl || !versionId || loader === 'vanilla' || !availableLoader || !loaderSupported) {
-      setLoaderBusy(false);
-      return;
-    }
-    let active = true; setLoaderBusy(true); setError(undefined); clearSubmission();
+    setRequirementsCheck(undefined);
+    if (!enabled || !versionId) return;
+    const key = { versionId, refresh: requirementsRefresh };
+    let active = true;
+    void (async () => {
+      try {
+        const result = await window.oucl?.installRequirements({ mcVersionId: versionId });
+        if (active) setRequirementsCheck(result?.ok ? { ...key, data: result.data } : { ...key, error: result?.error.messageKey ?? 'unavailable' });
+      } catch { if (active) setRequirementsCheck({ ...key, error: 'unavailable' }); }
+    })();
+    return () => { active = false; };
+  }, [enabled, versionId, requirementsRefresh]);
+  useEffect(() => {
+    setLoadedCatalog(undefined); setLoaderVersion('');
+    if (!enabled || !window.oucl || !versionId || loader === 'vanilla' || !availableLoader || !loaderSupported || !javaSupported) return;
+    let active = true;
     void window.oucl.loaderVersions({ minecraftVersion: versionId, loader }).then(result => {
       if (!active) return;
-      if (result.ok) { setLoaderVersions(result.data.items); setLoaderVersion(preferredLoaderVersion(loader, versionId, result.data.items)); setLoaderCatalogFor(`${loader}:${versionId}`); }
-      else { setLoaderVersions([]); setLoaderVersion(''); setError(result.error.messageKey); }
-    }).catch(() => { if (active) setError('unavailable'); }).finally(() => { if (active) setLoaderBusy(false); });
+      if (result.ok) {
+        setLoadedCatalog({ key: catalogKey, items: result.data.items });
+        setLoaderVersion(preferredLoaderVersion(loader, versionId, result.data.items));
+      } else setLoadedCatalog({ key: catalogKey, error: result.error.messageKey });
+    }).catch(() => { if (active) setLoadedCatalog({ key: catalogKey, error: 'unavailable' }); });
     return () => { active = false; };
-  }, [loader, availableLoader, loaderSupported, versionId, loaderRefresh, clearSubmission]);
+  }, [enabled, loader, availableLoader, loaderSupported, javaSupported, versionId, catalogKey]);
   async function install(): Promise<void> {
-    if (!window.oucl || !rootId || !versionId || busy || acceptedTask || !availableLoader || !loaderSupported || !catalogMatches
-      || loader !== 'vanilla' && (!loaderVersion || !loaderVersions.some(item => item.loaderVersion === loaderVersion))) return;
+    if (!window.oucl || !rootId || !versionId || !canSubmit) return;
     setBusy(true); setError(undefined); const id = requestId.current ??= crypto.randomUUID();
     try {
       const result = loader === 'vanilla' ? await window.oucl.createInstance(id, { rootId, mcVersionId: versionId, displayName: displayName.trim(), isolation })
         : await window.oucl.createLoaderInstance(id, { rootId, minecraftVersion: versionId, loader, loaderVersion, displayName: displayName.trim(), isolation: 'on' });
       if (result.ok) void refreshGame();
       if (requestId.current !== id) return;
-      if (!result.ok) { setError(result.error.messageKey); if (result.error.code !== 'TIMEOUT' && result.error.code !== 'UNAVAILABLE') requestId.current = undefined; return; }
+      if (!result.ok) {
+        if (result.error.code === 'JAVA_INCOMPATIBLE') {
+          setError('installJavaUnavailable');
+          setRequirementsRefresh(value => value + 1);
+        } else setError(result.error.messageKey);
+        if (result.error.code !== 'TIMEOUT' && result.error.code !== 'UNAVAILABLE') requestId.current = undefined;
+        return;
+      }
       setAcceptedTask({ requestId: id, taskId: result.data.taskId });
     } catch { if (requestId.current === id) setError('unavailable'); } finally { setBusy(false); }
   }
+  let loaderStatus: MessageKey | undefined;
+  if (!availableLoader) loaderStatus = 'installLoaderUnavailable';
+  else if (!loaderSupported) loaderStatus = 'loaderVersionUnsupported';
+  else if (loader === 'vanilla') loaderStatus = javaSupported ? 'installVanillaCompatible' : undefined;
+  else if (!javaSupported) loaderStatus = 'installLoaderAwaitingJava';
+  else if (!catalog) loaderStatus = 'installLoaderChecking';
+  else if ('error' in catalog) loaderStatus = 'installLoaderUnknown';
+  else loaderStatus = loaderVersions.length ? 'installLoaderCompatible' : 'installLoaderEmpty';
+
   if (!enabled) return null;
   return <div className="installation-column"><section className="card install-confirm" aria-labelledby="install-title"><h2 id="install-title">{MESSAGES.installTitle}</h2>
     {!versionId ? <div className="empty-state"><span className="empty-glyph">↓</span><p>{MESSAGES.installPrompt}</p></div> : <><div className="selected-version">{versionId}</div>
-      <label>{MESSAGES.uiLoader}<select value={loader} disabled={busy} onChange={event => {
-        setLoader(event.target.value as typeof loader);
-        setError(undefined);
-        clearSubmission();
-      }}>
+      {java ? <p role={javaSupported ? 'status' : 'alert'} className={javaSupported ? 'storage-note' : 'form-error'}>
+        {installJavaDetail(java)}{!javaSupported && <> {MESSAGES.installJavaUnavailable}</>}
+      </p> : requirements && 'error' in requirements ? <>
+        <p role="alert" className="form-error">{MESSAGES.installJavaUnknown} {MESSAGES[requirements.error]}</p>
+        <button type="button" disabled={busy} onClick={() => { setRequirementsRefresh(value => value + 1); }}>{MESSAGES.installJavaRetry}</button>
+      </> : <p role="status">{MESSAGES.installJavaChecking}</p>}
+      <label>{MESSAGES.uiLoader}<select value={loader} disabled={busy} onChange={event => { setLoader(event.target.value as typeof loader); setError(undefined); clearSubmission(); }}>
         <option value="vanilla">{MESSAGES.uiVanilla}</option>{!availableLoader && <option value={loader} disabled>{LOADER_NAMES[loader]} · {MESSAGES.unavailable}</option>}
         {loadersEnabled && loaderKinds.map(kind => <option key={kind} value={kind}>{LOADER_NAMES[kind]}</option>)}
       </select></label>
-      {loader !== 'vanilla' && <label>{MESSAGES.loaderVersion}<select value={catalogMatches ? loaderVersion : ''} disabled={busy || !catalogMatches || loaderBusy || loaderVersions.length === 0} onChange={event => { setLoaderVersion(event.target.value); clearSubmission(); }}>
+      {loader !== 'vanilla' && <label>{MESSAGES.loaderVersion}<select value={loaderVersions.length ? loaderVersion : ''} disabled={busy || loaderVersions.length === 0} onChange={event => { setLoaderVersion(event.target.value); setError(undefined); clearSubmission(); }}>
         <option value="" disabled>{MESSAGES.loaderChooseVersion}</option>
-        {(catalogMatches ? loaderVersions : []).map(item => <option key={item.loaderVersion} value={item.loaderVersion}>{item.loaderVersion}{item.stable ? ` · ${MESSAGES.loaderStable}` : ''}</option>)}
+        {loaderVersions.map(item => <option key={item.loaderVersion} value={item.loaderVersion}>{item.loaderVersion}{item.stable ? ` · ${MESSAGES.loaderStable}` : ''}</option>)}
       </select></label>}
+      {loaderStatus && <p className="storage-note" role="status">{MESSAGES[loaderStatus]}</p>}
+      {catalog && 'error' in catalog && <p role="alert" className="form-error">{MESSAGES[catalog.error]}</p>}
+      {knownIncompatible && (alternativeVersion !== versionId || alternativeLoader !== loader) && <button type="button" disabled={busy} onClick={() => {
+        setLoader(alternativeLoader); setError(undefined); clearSubmission(); onSelectVersion(alternativeVersion);
+      }}>{installAlternativeLabel(alternativeVersion, alternativeLoader === 'vanilla' ? MESSAGES.uiVanilla : LOADER_NAMES[alternativeLoader])}</button>}
       {target && <p className="storage-note loader-target">{MESSAGES.loaderTarget} Minecraft {target.minecraftVersion} · {target.loaderVersion} · Java {target.javaMajor}</p>}
-      {loader !== 'vanilla' && loaderSupported && !loaderBusy && loaderVersions.length === 0 && <button disabled={busy} onClick={() => { setLoaderRefresh(value => value + 1); }}>{MESSAGES.loaderRetryCatalog}</button>}
+      {catalog && loaderVersions.length === 0 && <button type="button" disabled={busy} onClick={() => { setLoaderRefresh(value => value + 1); }}>{MESSAGES.loaderRetryCatalog}</button>}
       <label>{MESSAGES.instanceName}<input value={displayName} disabled={busy} maxLength={80} onChange={event => { setDisplayName(event.target.value); clearSubmission(); }} /></label>
       <select aria-label={MESSAGES.isolationOn} value={loader === 'vanilla' ? isolation : 'on'} disabled={busy || loader !== 'vanilla'} onChange={event => { setIsolation(event.target.value as 'on' | 'off'); clearSubmission(); }}><option value="on">{MESSAGES.isolationOn}</option><option value="off">{MESSAGES.isolationOff}</option></select>
-      {loader !== 'vanilla' && <p className="storage-note">{MESSAGES.loaderUnverified}</p>}
+      {loaderVersions.length > 0 && <p className="storage-note">{MESSAGES.loaderUnverified}</p>}
       <p className="storage-note">{MESSAGES.installHint}</p>{!rootId && <p>{MESSAGES.chooseRootFirst}</p>}
-      <button className="primary" disabled={busy || loadingCatalog || !availableLoader || !loaderSupported || !catalogMatches || !rootId || !displayName.trim() || !!acceptedTask || loader !== 'vanilla' && !loaderVersion} onClick={() => { void install(); }}>{busy || loadingCatalog ? MESSAGES.installAccepting : MESSAGES.installConfirm}</button>
-    </>}{formError && <p className="form-error" role="alert">{MESSAGES[formError]}</p>}</section>
+      <button className="primary" disabled={!canSubmit} onClick={() => { void install(); }}>{busy ? MESSAGES.installAccepting : MESSAGES.installConfirm}</button>
+    </>}{error && <p className="form-error" role="alert">{MESSAGES[error]}</p>}</section>
   </div>;
 }

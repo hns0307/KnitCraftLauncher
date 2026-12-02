@@ -1,6 +1,7 @@
 import type { LoaderMetadataClient } from './metadata.js';
 import type { InstallerService, CreateLoaderInstanceInput } from '../install/installer.js';
 import { CatalogError } from '../catalog/transport.js';
+import { JavaRuntimeError } from '../java/runtime.js';
 import { InstallerError } from '../install/installer.js';
 import { LoaderContractError } from '../../shared/contracts/loaders.js';
 import type { LoaderData, LoaderDispatcher, LoaderPayloads } from '../../shared/contracts/loaders.js';
@@ -12,6 +13,7 @@ function mapped(error: unknown): LoaderContractError {
     : error.code === 'NEEDS_RECOVERY' || error.code === 'INVALID_RECORD' ? 'NEEDS_RECOVERY' : error.code === 'INVALID_MESSAGE' ? 'INVALID_ARGUMENT' : 'UNAVAILABLE');
   if (error instanceof CatalogError) return new LoaderContractError(error.code === 'INVALID_ARGUMENT' ? 'INVALID_ARGUMENT'
     : error.code === 'UNTRUSTED_MANIFEST' ? 'UNTRUSTED_METADATA' : 'NETWORK_FAILED');
+  if (error instanceof JavaRuntimeError && error.code === 'JAVA_INCOMPATIBLE') return new LoaderContractError(error.code);
   if (error instanceof InstallerError) return new LoaderContractError(error.code === 'ROOT_UNAVAILABLE' || error.code === 'NAME_CONFLICT'
     || error.code === 'NEEDS_RECOVERY' ? error.code : 'INSTALL_FAILED');
   return new LoaderContractError('UNAVAILABLE');

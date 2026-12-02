@@ -69,16 +69,16 @@ jobs:
         run: pnpm test:electron-sqlite
       - name: Test worker behavior in Electron
         run: pnpm test:workers-runtime
-      - name: Check desktop maintenance flows and the offline app
+      - name: Verify desktop workflows and offline startup
         env:
           OUCL_SMOKE_OFFLINE: '1'
           OUCL_SMOKE_REPORT_DIRECTORY: ${{ runner.temp }}/knitcraft-smoke-standard
         run: |
-          node scripts/renderer-fixture.mjs install-loader
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/renderer-fixture.mjs maintenance
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/renderer-fixture.mjs plugins
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/renderer-fixture.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not $env:JAVA_HOME_17_X64) { throw 'The offline fixture needs the runner JDK 17.' }
           $env:OUCL_SMOKE_JAVA_HOME = $env:JAVA_HOME_17_X64
