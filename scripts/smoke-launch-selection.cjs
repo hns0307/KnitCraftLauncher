@@ -3,7 +3,7 @@ const { once } = require('node:events');
 
 // The offline accounts and Chromium profile survive full process exits. Only the game
 // inventory and the order/availability of the account list are controlled by this fixture.
-module.exports = function launchSelectionFixture(stage) {
+module.exports = function launchSelectionFixture(stage, originalGameName) {
   const rootId = '00000000-0000-4000-8000-000000000001';
   const instances = ['A', 'B'].map((displayName, index) => ({
     instanceId: `00000000-0000-4000-8000-00000000000${index + 2}`, displayName, mcVersionId: '1.20.1',
@@ -48,7 +48,7 @@ module.exports = function launchSelectionFixture(stage) {
       await loaded;
     }
     const { data: { items } } = await run('window.oucl.listAccounts()');
-    const accountA = items.find(item => item.gameName === 'OUCL_Smoke').accountId;
+    const accountA = items.find(item => item.gameName === originalGameName).accountId;
     const accountB = items.find(item => item.gameName === 'Selection_B')?.accountId;
     const hasNotice = (panel, text) => `document.querySelector('${panel}')?.textContent.includes('${text}')`;
     if (stage === 'choose') {
