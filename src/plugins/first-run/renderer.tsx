@@ -1,0 +1,20 @@
+import { FirstRunGuide } from '../../ui/FirstRunGuide.js';
+import { useLauncher } from '../../ui/launcher-state.js';
+import { useWorkbench } from '../../ui/plugins/context.js';
+import type { Contribution } from '../../ui/plugins/contracts.js';
+
+function Guide() {
+  const state = useLauncher();
+  const { has } = useWorkbench();
+  return <FirstRunGuide settings={state.settings} rootId={state.rootId} accounts={state.accounts} accountId={state.accountId}
+    enabled={has('settings.v1') && has('accounts.v1')} error={state.error ?? state.rootError ?? state.profileError}
+    onOpenSettings={() => { state.setPage('settings'); }}
+    onOpenAccounts={() => { document.querySelector<HTMLElement>('.accounts-focus')?.focus(); }}
+    onRetry={async () => {
+      useLauncher.setState({ error: undefined });
+      await Promise.all([state.refreshRoots(), state.refreshProfiles(has('accounts.online.v1')), state.refreshSettings()]);
+      await state.refreshGame();
+    }} />;
+}
+
+export default [{ kind: 'slot', id: 'guide', slot: 'home.guide', component: Guide }] satisfies readonly Contribution[];

@@ -1,21 +1,58 @@
-const { app, BrowserWindow, dialog } = require('electron');
-const { mkdir, writeFile } = require('node:fs/promises');
+const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 
 app.disableHardwareAcceleration();
 const offlineCatalog = process.env.OUCL_SMOKE_OFFLINE === '1';
-if (offlineCatalog) {
-  // Explicit local fixture mode. All other main-process requests are rejected before network access.
-  globalThis.fetch = async url => {
-    assert.equal(String(url), 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json');
-    return new globalThis.Response(JSON.stringify({ versions: [{ id: '1.20.1', type: 'release', sha1: 'a'.repeat(40),
-      url: `https://piston-meta.mojang.com/v1/packages/${'a'.repeat(40)}/1.20.1.json`, releaseTime: '2026-10-24T00:00:00Z' }] }));
-  };
-}
-const timeout = setTimeout(() => { console.error('SMOKE_TIMEOUT'); app.exit(1); }, 45000);
+const minecraft = offlineCatalog ? require('./minecraft-smoke-fixture.cjs')(process.env.OUCL_SMOKE_JAR) : undefined;
+if (minecraft) globalThis.fetch = minecraft.fetch;
+const timeout = setTimeout(() => { console.error('SMOKE_TIMEOUT'); app.exit(1); }, 65000);
 let finished = false;
-let fixedPackPlugin;
+const { edition, manifests } = JSON.parse(process.env.OUCL_SMOKE_CATALOG);
+const campus = edition.id === 'campus';
+const restart = process.env.OUCL_SMOKE_MODE === 'restart';
+const channels = new Set();
+const handle = ipcMain.handle.bind(ipcMain);
+const removeHandler = ipcMain.removeHandler.bind(ipcMain);
+ipcMain.handle = (channel, callback) => {
+  handle(channel, callback);
+  channels.add(channel);
+};
+ipcMain.removeHandler = channel => {
+  removeHandler(channel);
+  channels.delete(channel);
+};
+
+async function plugins(window, payload) {
+  return window.webContents.executeJavaScript('window.oucl.plugins(' + JSON.stringify(payload) + ')');
+}
+
+const toggle = (window, id, enabled) => plugins(window, { kind: 'enable', id, enabled });
+
+async function verifyRegistrations(window, handshake) {
+  const snapshot = await plugins(window, { kind: 'list' });
+  assert.ok(snapshot.ok);
+  assert.equal(snapshot.data.edition, edition.id);
+  assert.deepEqual(snapshot.data.plugins.map(item => item.id).sort(), [...edition.bundled].sort());
+  const configured = snapshot.data.plugins.filter(item => item.state === 'enabled').map(item => item.id);
+  const active = manifests.filter(item => configured.includes(item.id));
+  const handlers = active.flatMap(item => item.channels ?? []);
+  const capabilities = active.flatMap(item => item.capabilities ?? []);
+  assert.deepEqual([...new Set(handshake.data.capabilities)].sort(), [...new Set(capabilities)].sort());
+  assert.deepEqual([...channels].sort(), ['app:handshake', 'app:plugins', ...handlers].sort());
+  const enabledDefaults = edition.enabledByDefault.filter(id => id !== 'oucl.microsoft'
+    && (id !== 'oucl.multiplayer' || process.platform === 'win32' && process.arch === 'x64'));
+  if (restart) {
+    enabledDefaults.splice(enabledDefaults.indexOf('oucl.java-download'), 1);
+    if (campus) {
+      enabledDefaults.splice(enabledDefaults.indexOf('oucl.fixed-pack-preview'), 1);
+      enabledDefaults.push('oucl.campus-notice', 'oucl.campus-workbench');
+    }
+  }
+  assert.deepEqual(configured.sort(), enabledDefaults.sort());
+}
+
 
 async function verifyFixedPack(window) {
   const selector = JSON.stringify('[data-plugin="oucl.fixed-pack-preview"] button');
@@ -44,8 +81,11 @@ async function verifyFixedPack(window) {
   try {
     await run(`document.querySelector(${selector}).click()`);
     await chooserOpened;
-    const draining = fixedPackPlugin.deactivate();
-    assert.equal(fixedPackPlugin.activate(), false);
+    const stopped = await toggle(window, 'oucl.fixed-pack-preview', false);
+    assert.ok(stopped.ok);
+    assert.equal(channels.has('packs:inspectFixed'), false);
+    const blocked = await toggle(window, 'oucl.fixed-pack-preview', true);
+    assert.equal(blocked.error, 'draining');
     await run("window.dispatchEvent(new Event('focus'))");
     assert.equal(await waitForEntry(false), true);
     const disabled = await run('window.oucl.inspectFixedPack(crypto.randomUUID())');
@@ -53,8 +93,13 @@ async function verifyFixedPack(window) {
     assert.equal(disabled.error.code, 'UNAVAILABLE');
     assert.equal(chooserCalls, 1);
     finishSelection({ canceled: false, filePaths: ['late.mrpack'] });
-    await draining;
-    assert.equal(fixedPackPlugin.activate(), true);
+    for (let attempt = 0; ; attempt++) {
+      const enabled = await toggle(window, 'oucl.fixed-pack-preview', true);
+      if (enabled.ok) break;
+      assert.equal(enabled.error, 'draining');
+      assert.ok(attempt < 50);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
     await run("window.dispatchEvent(new Event('focus'))");
     assert.equal(await waitForEntry(true), true);
     dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
@@ -65,6 +110,152 @@ async function verifyFixedPack(window) {
     finishSelection?.({ canceled: true, filePaths: [] });
     dialog.showOpenDialog = showOpenDialog;
   }
+}
+
+async function until(window, expression) {
+  const ready = await window.webContents.executeJavaScript(`(async () => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (${expression}) return true;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    return false;
+  })()`);
+  assert.ok(ready, expression);
+}
+
+async function verifyWorkbench(window) {
+  const run = script => window.webContents.executeJavaScript(script);
+  assert.ok((await toggle(window, 'oucl.campus-notice', true)).ok);
+  assert.ok((await toggle(window, 'oucl.campus-workbench', true)).ok);
+  const placement = { theme: 'oucl.campus-workbench.blue', workbench: 'oucl.campus-workbench.campus', pages: { home: 'oucl.campus-notice.home' } };
+  await run("window.dispatchEvent(new Event('focus'))");
+  await until(window, "document.querySelector('[data-page=campus-notice]')");
+  await run(`(() => {
+    const field = document.querySelector('.install-confirm input');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'Workbench smoke draft');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    window.smokeInstallField = field;
+    document.querySelector('.top-nav button[data-page=settings]').click();
+  })()`);
+  await until(window, "document.querySelector('.plugin-settings select[aria-label=工作台]')");
+  await run(`(() => {
+    const select = document.querySelector('.plugin-settings select[aria-label=工作台]');
+    select.value = 'oucl.campus-workbench.campus';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await until(window, "document.querySelector('.campus-topbar')");
+  assert.ok((await plugins(window, { kind: 'appearance', appearance: placement })).ok);
+  await run(`window.dispatchEvent(new Event('focus')); document.querySelector('.top-nav button[data-page=home]').click()`);
+  await until(window, "document.querySelector('.campus-home')?.getClientRects().length && getComputedStyle(document.documentElement).getPropertyValue('--green') === '#166b68'");
+  assert.equal(await run("document.querySelector('.campus-home .account-chooser select').selectedOptions[0].textContent.includes('OUCL_Smoke')"), true);
+  assert.equal(await run("document.querySelector('.campus-home .announcement-shortcut') !== null && document.querySelector('.campus-home .campus-notice') !== null"), true);
+  await run("document.querySelector('.top-nav button[data-page=downloads]').click()");
+  assert.equal(await run("document.querySelector('.install-confirm input') === window.smokeInstallField && window.smokeInstallField.value === 'Workbench smoke draft'"), true);
+  await run("document.querySelector('[data-plugin-recovery]').click()");
+  await until(window, "!document.querySelector('.campus-topbar')");
+  assert.ok((await plugins(window, { kind: 'appearance', appearance: placement })).ok);
+  await run("window.dispatchEvent(new Event('focus'))");
+  await until(window, "document.querySelector('.campus-topbar')");
+  assert.ok((await toggle(window, 'oucl.campus-workbench', false)).ok);
+  await run("window.dispatchEvent(new Event('focus'))");
+  await until(window, "!document.querySelector('.campus-topbar')");
+  assert.ok((await toggle(window, 'oucl.campus-workbench', true)).ok);
+  assert.ok((await plugins(window, { kind: 'restore' })).ok);
+  await run("window.dispatchEvent(new Event('focus'))");
+  await until(window, "!document.querySelector('.campus-topbar') && !document.querySelector('[data-plugin-recovery]')");
+}
+
+async function choosePath(window, file, method) {
+  const original = dialog.showOpenDialog;
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+  try {
+    const reply = await window.webContents.executeJavaScript(`window.oucl[${JSON.stringify(method)}](crypto.randomUUID())`);
+    assert.ok(reply.ok, JSON.stringify(reply));
+    return reply.data;
+  } finally { dialog.showOpenDialog = original; }
+}
+
+async function taskResult(window, taskId) {
+  const terminal = ['completed', 'cancelled', 'failed', 'needsRecovery'];
+  const end = Date.now() + 17500;
+  do {
+    const reply = await window.webContents.executeJavaScript(`window.oucl.getTask(${JSON.stringify(taskId)})`);
+    if (reply.ok && terminal.includes(reply.data.snapshot.state)) {
+      assert.equal(reply.data.snapshot.state, 'completed', JSON.stringify(reply));
+      return reply.data;
+    }
+    await new Promise(resolve => setTimeout(resolve, 75));
+  } while (Date.now() < end);
+  throw new Error('Task did not settle: ' + taskId);
+}
+
+async function verifyVanilla(window) {
+  const run = script => window.webContents.executeJavaScript(script);
+  const root = await choosePath(window, process.env.OUCL_SMOKE_GAMES, 'chooseRoot');
+  assert.equal(root.selection, 'chosen');
+  const java = await choosePath(window, process.env.OUCL_SMOKE_JAVA, 'chooseJava');
+  assert.ok(java);
+  const accountId = (await run('window.oucl.listAccounts()')).data.items[0].accountId;
+  const install = await run(`window.oucl.createInstance(crypto.randomUUID(), ${JSON.stringify({
+    rootId: root.rootId, mcVersionId: '1.20.1', displayName: 'Offline smoke instance', isolation: 'on',
+  })})`);
+  assert.ok(install.ok, JSON.stringify(install));
+  const { instanceId } = (await taskResult(window, install.data.taskId)).result;
+  const listed = await run(`window.oucl.listInstances({ rootId: ${JSON.stringify(root.rootId)}, limit: 5 })`);
+  const instance = listed.data.items.find(item => item.instanceId === instanceId);
+  assert.equal(instance.state, 'ready');
+  minecraft.blockNetwork();
+  const launch = await run(`window.oucl.launchGame(crypto.randomUUID(), ${JSON.stringify({
+    instanceId, accountId, expectedRevision: instance.revision,
+  })})`);
+  assert.ok(launch.ok, JSON.stringify(launch));
+  const { sessionId } = (await taskResult(window, launch.data.taskId)).result;
+  const running = await run(`window.oucl.getSession(${JSON.stringify(sessionId)})`);
+  assert.equal(running.data.state, 'running');
+  const stop = await run(`window.oucl.stopGame(crypto.randomUUID(), ${JSON.stringify({ sessionId, mode: 'force', confirmed: true })})`);
+  assert.ok(stop.ok, JSON.stringify(stop));
+  await taskResult(window, stop.data.taskId);
+  const exited = await run(`window.oucl.getSession(${JSON.stringify(sessionId)})`);
+  assert.equal(exited.data.state, 'exited');
+  assert.equal(minecraft.deniedRequests(), 0);
+  await writeFile(path.join(process.env.OUCL_SMOKE_PROFILE, 'smoke-game.json'), JSON.stringify({
+    rootId: root.rootId, instanceId, accountId, taskId: install.data.taskId, sessionId,
+  }));
+  console.log('SMOKE_' + edition.id.toUpperCase() + '_OFFLINE_VANILLA_PASS');
+}
+
+async function verifyRestart(window) {
+  const result = await window.webContents.executeJavaScript(`(async () => {
+    const accounts = await window.oucl.listAccounts();
+    return {
+      accounts,
+      tools: !!document.querySelector('[data-page=tools]'),
+      fixedPack: !!document.querySelector('[data-plugin="oucl.fixed-pack-preview"]'),
+    };
+  })()`);
+  assert.equal(result.accounts.data.items[0].gameName, 'OUCL_Smoke');
+  assert.equal(result.tools, campus);
+  assert.equal(result.fixedPack, false);
+  assert.equal(channels.has('packs:inspectFixed'), false);
+  if (process.env.OUCL_SMOKE_JAVA) {
+    const persisted = JSON.parse(await readFile(path.join(process.env.OUCL_SMOKE_PROFILE, 'smoke-game.json'), 'utf8'));
+    const visible = await window.webContents.executeJavaScript(`(async () => {
+      const record = ${JSON.stringify(persisted)};
+      const [instances, task, session] = await Promise.all([
+        window.oucl.listInstances({ rootId: record.rootId, limit: 10 }), window.oucl.getTask(record.taskId), window.oucl.getSession(record.sessionId),
+      ]);
+      return { instance: instances.data.items[0], task: task.data.snapshot, session: session.data };
+    })()`);
+    assert.equal(result.accounts.data.items[0].accountId, persisted.accountId);
+    assert.equal(visible.instance.instanceId, persisted.instanceId);
+    assert.equal(visible.task.state, 'completed');
+    assert.equal(visible.session.state, 'exited');
+  }
+  console.log('SMOKE_' + edition.id.toUpperCase() + '_PROFILE_RESTART_PASS');
+  clearTimeout(timeout);
+  window.destroy();
+  app.quit();
 }
 
 async function run(window) {
@@ -87,22 +278,30 @@ async function run(window) {
     assert.ok(expectedKeys.includes('handshake'));
     assert.deepEqual([...renderer.bridgeKeys].sort(), expectedKeys.sort());
     assert.ok(renderer.nodeAbsent);
-    const modErrors = await window.webContents.executeJavaScript(`(async () => {
-      const id = crypto.randomUUID();
-      return [await window.oucl.listMods(id, { instanceId: '../private', expectedRevision: 1 }),
-        await window.oucl.checkMods(id, { instanceId: id, expectedRevision: 1 }), await window.oucl.modReport(id),
-        await window.oucl.planMod(id, { instanceId: id, expectedRevision: 1, root: { projectId: 'RootProj', versionId: 'RootVer1', fileId: 'a'.repeat(40) }, selections: {} }),
-        await window.oucl.getModPlan(id), await window.oucl.cancelModPlan(id, { planRequestId: id, planId: 'a'.repeat(64) })];
-    })()`);
-    assert.deepEqual(modErrors.map(reply => reply.ok ? 'unexpected-success' : reply.error.code), ['INVALID_ARGUMENT', 'ROOT_UNAVAILABLE', 'ROOT_UNAVAILABLE', 'ROOT_UNAVAILABLE', 'ROOT_UNAVAILABLE', 'ROOT_UNAVAILABLE']);
     assert.equal(renderer.result.ok, true);
-    // The smoke profile has no game root or private distribution configuration.
-    const capabilities = ['roots.v1', 'catalog.v1', 'tools.isolated.v1', 'distribution.preview.v1', 'instances.v1', 'instances.v2',
-      'instance-folders.v1', 'tasks.v1', 'downloads.v1', 'java.v1', 'accounts.v1', 'settings.v1', 'accounts.online.v1', 'skin.v1',
-      'web-extensions.v1', 'desktop.v1', 'game.v1', 'sessions.v1', 'resources.v1', 'loaders.v1', 'mods.v1', 'task-targets.v1',
-      'packs.fixed-preview.v1', 'mods-maintenance-preview.v1'];
-    if (process.platform === 'win32' && process.arch === 'x64') capabilities.push('multiplayer.v1');
-    assert.deepEqual([...renderer.result.data.capabilities].sort(), capabilities.sort());
+    await verifyRegistrations(window, renderer.result);
+    if (restart) return await verifyRestart(window);
+    const essential = await toggle(window, 'oucl.profiles', false);
+    assert.equal(essential.error, 'required');
+    if (campus) {
+      const modErrors = await window.webContents.executeJavaScript(`(async () => {
+        const id = crypto.randomUUID();
+        return [await window.oucl.listMods(id, { instanceId: '../private', expectedRevision: 1 }),
+          await window.oucl.checkMods(id, { instanceId: id, expectedRevision: 1 }), await window.oucl.modReport(id),
+          await window.oucl.planMod(id, { instanceId: id, expectedRevision: 1, root: { projectId: 'RootProj', versionId: 'RootVer1', fileId: 'a'.repeat(40) }, selections: {} }),
+          await window.oucl.getModPlan(id), await window.oucl.cancelModPlan(id, { planRequestId: id, planId: 'a'.repeat(64) })];
+      })()`);
+      assert.deepEqual(modErrors.map(reply => reply.ok ? 'unexpected-success' : reply.error.code), ['INVALID_ARGUMENT', 'ROOT_UNAVAILABLE', 'ROOT_UNAVAILABLE', 'ROOT_UNAVAILABLE', 'ROOT_UNAVAILABLE', 'ROOT_UNAVAILABLE']);
+      const providers = await window.webContents.executeJavaScript(`(async () => {
+        const account = await window.oucl.onlineAccounts({ kind: 'list' });
+        const signIn = await window.oucl.onlineAccounts({ kind: 'beginMicrosoft' });
+        const preview = await window.oucl.distributionSources();
+        return { account, signIn, preview };
+      })()`);
+      assert.equal(providers.account.data.microsoftConfigured, false);
+      assert.equal(providers.signIn.error, 'UNCONFIGURED');
+      assert.equal(providers.preview.error.code, 'UNAVAILABLE');
+    }
     await window.webContents.executeJavaScript(`(async () => {
       document.querySelector('.account-chooser .text-button').click(); await new Promise(resolve=>setTimeout(resolve,80));
       const fields = document.querySelectorAll('.account-form input');
@@ -131,7 +330,7 @@ async function run(window) {
         loaderChoices: [...document.querySelectorAll('.install-confirm label select')[0].options].map(option => option.value) };
     })()`);
     assert.equal(confirmation.selected, true); assert.equal(confirmation.disabledWithoutRoot, true);
-    assert.deepEqual(confirmation.loaderChoices, ['vanilla', 'fabric', 'quilt', 'forge', 'neoforge']);
+    assert.deepEqual(confirmation.loaderChoices, campus ? ['vanilla', 'fabric', 'quilt', 'forge', 'neoforge'] : ['vanilla']);
     console.log('SMOKE_BRIDGE_AND_ISOLATION_PASS');
     await window.webContents.executeJavaScript(`window.open('https://example.com/')`);
     assert.equal(BrowserWindow.getAllWindows().length, 1);
@@ -140,7 +339,8 @@ async function run(window) {
     const directory = path.resolve(process.env.OUCL_SMOKE_REPORT_DIRECTORY ?? 'docs/validation/DOWNLOADS-mod/electron');
     await mkdir(directory, { recursive: true });
     await writeFile(path.join(directory, 'window.png'), frame.toPNG());
-    const pages = { home: '.character-card', downloads: '.download-tabs', announcements: '.forum-view', tools: '.feature-center-tabs', settings: '.settings-grid' };
+    const pages = { home: '.character-card', downloads: '.download-tabs',
+      ...(campus ? { announcements: '.forum-view', tools: '.feature-center-tabs' } : {}), settings: '.settings-grid' };
     async function openPage(name) {
       const selector = JSON.stringify(`.top-nav button[data-page="${name}"]`);
       await window.webContents.executeJavaScript(`document.querySelector(${selector}).click()`);
@@ -161,7 +361,13 @@ async function run(window) {
       await writeFile(path.join(directory, `${name === 'announcements' ? 'forum' : name}.png`), (await window.webContents.capturePage()).toPNG());
       const overflow = await window.webContents.executeJavaScript('document.documentElement.scrollWidth > innerWidth'); assert.equal(overflow, false, name);
     }
-    await verifyFixedPack(window);
+    if (campus) {
+      await verifyFixedPack(window);
+      await verifyWorkbench(window);
+      assert.ok((await toggle(window, 'oucl.fixed-pack-preview', false)).ok);
+    }
+    assert.ok((await toggle(window, 'oucl.java-download', false)).ok);
+    if (process.env.OUCL_SMOKE_JAVA) await verifyVanilla(window);
     const settings = await window.webContents.executeJavaScript(`(async()=>{
       const old = await window.oucl.getSettings(); const changed = await window.oucl.updateSettings(crypto.randomUUID(), {expectedRevision:old.data.revision,patch:{memoryMiB:1024,isolationDefault:false}});
       const stale = await window.oucl.updateSettings(crypto.randomUUID(), {expectedRevision:old.data.revision,patch:{memoryMiB:2048}});
@@ -175,11 +381,11 @@ async function run(window) {
       timestamp: new Date().toISOString(), status: 'PASS', electron: process.versions.electron, node: process.versions.node,
       contextIsolation: prefs.contextIsolation, sandbox: prefs.sandbox, nodeIntegration: prefs.nodeIntegration,
       bridgeMethods: renderer.bridgeKeys, rendererHasNoNode: renderer.nodeAbsent, handshake: 'PASS', businessCapabilities: renderer.result.data.capabilities, popupDenied: true,
-      modBridgeSchemaAndRootChecks: true, fixedPackPluginLifecycle: true,
+      edition: edition.id, installedIpcMatchesManifests: true, modBridgeSchemaAndRootChecks: campus, fixedPackPluginLifecycle: campus, workbenchSwitch: campus,
       actualOfflineAccountDomCreation: true, accountUuidNotExposed: true, javaChooserOperated: false,
       rootsList: 'PASS', directoryButtonRendered: true, nativePickerSelected: false,
       officialCatalogLoaded: !offlineCatalog, localCatalogFixture: offlineCatalog, visibleCatalogItems: catalog.count, firstCatalogVersion: catalog.first,
-      versionSelectionRendered: confirmation.selected, loaderChoices: confirmation.loaderChoices, installationBlockedWithoutRoot: confirmation.disabledWithoutRoot,
+      offlineFixtureLaunchAndStop: !!process.env.OUCL_SMOKE_JAVA, versionSelectionRendered: confirmation.selected, loaderChoices: confirmation.loaderChoices, installationBlockedWithoutRoot: confirmation.disabledWithoutRoot,
       pagesRendered: Object.keys(pages), smallWindowNoHorizontalOverflow: true, settingsSaveAndConflict: true,
       packagedPayload: false,
     };
@@ -204,7 +410,7 @@ async function run(window) {
     window.webContents.once('did-finish-load', () => { void run(window); });
   });
   if (offlineCatalog) require('./electron-network-fixture.cjs')(globalThis.fetch);
-  ({ fixedPackPlugin } = require('../dist/main/index.cjs'));
+  require(path.join(process.env.OUCL_SMOKE_BUILD_ROOT, 'main/index.cjs'));
 })();
 
 

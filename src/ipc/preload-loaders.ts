@@ -1,9 +1,9 @@
-import { ipcRenderer } from 'electron';
+import type { PreloadTransport } from './plugin-bridges.js';
 import { UUID_PATTERN } from '../shared/contracts/handshake.js';
 import { isLoaderPayload, isLoaderResult, loaderFailure } from '../shared/contracts/loaders.js';
 import type { LoaderChannel, LoaderPayloads, LoaderResult, LoadersBridge } from '../shared/contracts/loaders.js';
 
-async function request<C extends LoaderChannel>(channel: C, payload: LoaderPayloads[C], requestId: string = crypto.randomUUID()): Promise<LoaderResult<C>> {
+async function request<C extends LoaderChannel>(ipcRenderer: PreloadTransport, channel: C, payload: LoaderPayloads[C], requestId: string = crypto.randomUUID()): Promise<LoaderResult<C>> {
   if (!UUID_PATTERN.test(requestId) || !isLoaderPayload(payload, channel)) return loaderFailure(crypto.randomUUID(), 'INVALID_ARGUMENT', crypto.randomUUID());
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -17,7 +17,7 @@ async function request<C extends LoaderChannel>(channel: C, payload: LoaderPaylo
   finally { clearTimeout(timer); }
 }
 
-export function createLoadersBridge(): LoadersBridge {
-  return { loaderVersions: input => request('loaders:versions', input),
-    createLoaderInstance: (requestId, input) => request('loaders:create', input, requestId) };
+export function createLoadersBridge(ipcRenderer: PreloadTransport): LoadersBridge {
+  return { loaderVersions: input => request(ipcRenderer, 'loaders:versions', input),
+    createLoaderInstance: (requestId, input) => request(ipcRenderer, 'loaders:create', input, requestId) };
 }

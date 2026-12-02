@@ -1,10 +1,10 @@
 
-import { ipcRenderer } from 'electron';
+import type { PreloadTransport } from './plugin-bridges.js';
 import { isOnlineAccountsAction, isOnlineAccountsResult, ONLINE_ACCOUNTS_CHANNEL, onlineFailure } from '../shared/contracts/online-accounts.js';
 import type { OnlineAccountsBridge, OnlineAccountsResult } from '../shared/contracts/online-accounts.js';
 
 /** Validates the fixed account operation and matches the response to its originating request. */
-export function createOnlineAccountsBridge(): OnlineAccountsBridge {
+export function createOnlineAccountsBridge(ipcRenderer: PreloadTransport): OnlineAccountsBridge {
   return { onlineAccounts: async action => {
     const requestId = globalThis.crypto.randomUUID();
     if (!isOnlineAccountsAction(action)) return onlineFailure(requestId, 'INVALID_ARGUMENT');

@@ -2,7 +2,9 @@ import { exactObject, UUID_PATTERN } from './handshake.js';
 import type { AppError } from './handshake.js';
 import type { MessageKey } from '../locales/messages.js';
 
-export const RESOURCE_CHANNELS = ['resources:search', 'resources:versions', 'resources:download', 'resources:library', 'resources:open', 'resources:addToInstance'] as const;
+export const RESOURCE_SEARCH_CHANNELS = ['resources:search', 'resources:versions'] as const;
+export const RESOURCE_LIBRARY_CHANNELS = ['resources:download', 'resources:library', 'resources:open', 'resources:addToInstance'] as const;
+export const RESOURCE_CHANNELS = [...RESOURCE_SEARCH_CHANNELS, ...RESOURCE_LIBRARY_CHANNELS] as const;
 export type ResourceChannel = typeof RESOURCE_CHANNELS[number];
 export type ResourceKind = 'mod' | 'resourcepack' | 'shader';
 export interface ResourceQuery { kind: ResourceKind; query: string; gameVersion: string; loader: string; offset: number }

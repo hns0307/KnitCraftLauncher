@@ -1,7 +1,7 @@
-import type { IpcRenderer } from 'electron';
+import type { PreloadTransport } from './plugin-bridges.js';
 import { INSTANCE_FOLDER_CHANNEL, instanceFolderFailure, isInstanceFolderResult } from '../shared/contracts/instance-folders.js';
 import type { InstanceFolderKind, InstanceFolderResult, InstanceFoldersBridge } from '../shared/contracts/instance-folders.js';
-export function createInstanceFoldersBridge(ipcRenderer: IpcRenderer): InstanceFoldersBridge {
+export function createInstanceFoldersBridge(ipcRenderer: PreloadTransport): InstanceFoldersBridge {
   return { async openInstanceFolder(instanceId: string, folder: InstanceFolderKind): Promise<InstanceFolderResult> {
     const requestId = globalThis.crypto.randomUUID();
     try {

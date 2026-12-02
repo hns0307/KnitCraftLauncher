@@ -44,6 +44,8 @@ export class DistributionExecutionBackend {
 
   constructor(private readonly rootId: string, private readonly ports: Ports) {}
 
+  hasLiveWork(): boolean { return this.units > 0 || this.scheduled.size > 0 || this.working; }
+
   private available(): boolean {
     return !this.closed && this.ports.available();
   }

@@ -1,9 +1,9 @@
-import { ipcRenderer } from 'electron';
+import type { PreloadTransport } from './plugin-bridges.js';
 import { UUID_PATTERN } from '../shared/contracts/handshake.js';
 import { INSTANCES_V2_LIST_CHANNEL, instancesV2Failure, isInstancesV2Result } from '../shared/contracts/instances-v2.js';
 import type { InstancesV2Bridge, InstancesV2Result } from '../shared/contracts/instances-v2.js';
 
-export function createInstancesV2Bridge(): InstancesV2Bridge {
+export function createInstancesV2Bridge(ipcRenderer: PreloadTransport): InstancesV2Bridge {
   return { async listInstancesV2(rootId: string): Promise<InstancesV2Result> {
     const requestId = crypto.randomUUID();
     if (!UUID_PATTERN.test(rootId)) return instancesV2Failure(requestId, 'INVALID_ARGUMENT', requestId);

@@ -15,6 +15,8 @@ export type WebImportStorage = AddonStorage;
 export interface WebImportOptions {
   storage?: WebImportStorage;
   resources?: Pick<ResourceService, 'download'>;
+  resourceProvider?: () => Pick<ResourceService, 'download'> | undefined;
+  canImportPack?: () => boolean;
   transport?: typeof fetch;
   installPack?: (source: WebImportFile, name: string, authorize: () => boolean) => Promise<{ taskId: string }>;
 }
@@ -33,10 +35,10 @@ export class WebImports {
     this.platform = new ModrinthModClient(options.transport);
   }
 
-  get hasPackImport(): boolean { return this.options.installPack !== undefined; }
+  get hasPackImport(): boolean { return this.options.installPack !== undefined && (this.options.canImportPack?.() ?? true); }
 
   async installPack(source: WebImportFile, name: string, authorize: () => boolean): Promise<{ taskId: string }> {
-    if (!this.options.installPack || source.proof.kind !== 'modpack') throw new WebError('UNSUPPORTED_IMPORT');
+    if (!this.hasPackImport || !this.options.installPack || source.proof.kind !== 'modpack') throw new WebError('UNSUPPORTED_IMPORT');
     await fileChecked(source.file, source.proof);
     if (!authorize()) throw new WebError('INVALID_SENDER');
     return this.options.installPack(source, name, authorize);
@@ -44,7 +46,7 @@ export class WebImports {
 
   /** Delegates Java archives to authoritative Modrinth metadata and the ordinary OUCL resource plan. */
   async prepareMod(source: WebImportFile, authorize: () => boolean): Promise<void> {
-    const resources = this.options.resources;
+    const resources = this.options.resourceProvider?.() ?? this.options.resources;
     if (!resources || source.proof.kind !== 'mod') throw new WebError('UNSUPPORTED_IMPORT');
     await fileChecked(source.file, source.proof);
     const { sha512, size, sha1 } = source.proof;
@@ -52,6 +54,7 @@ export class WebImports {
     const verified = version?.files.find(file => file.sha512 === sha512 && file.sha1 === sha1 && file.size === size);
     if (!version || !verified || !verified.filename.toLowerCase().endsWith('.jar')) throw new WebError('UNSUPPORTED_IMPORT');
     if (!authorize()) throw new WebError('INVALID_SENDER');
+    if (this.options.resourceProvider && this.options.resourceProvider() !== resources) throw new WebError('UNSUPPORTED_IMPORT');
     await resources.download(randomUUID(), { projectId: version.projectId, versionId: version.versionId, fileId: sha1 });
   }
 

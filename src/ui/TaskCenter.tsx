@@ -40,7 +40,7 @@ function DistributionRecovery({ taskId, refresh }: { taskId: string; refresh: ()
   </div>;
 }
 /** Global, path-free task records. Target identity is shown only when the public contract proves it. */
-export function TaskCenter({ distributionExecutionEnabled = false }: { distributionExecutionEnabled?: boolean }) {
+export function TaskCenter({ distributionExecutionEnabled = false, resourcesEnabled = true, modsEnabled = true }: { distributionExecutionEnabled?: boolean; resourcesEnabled?: boolean; modsEnabled?: boolean }) {
   const state = useLauncher(); const [shown, setShown] = useState(20);
   const active = state.tasks.filter(activeTask); const recovery = state.tasks.filter(task => task.state === 'needsRecovery');
   const history = state.tasks.filter(task => !activeTask(task) && task.state !== 'needsRecovery');
@@ -57,6 +57,10 @@ export function TaskCenter({ distributionExecutionEnabled = false }: { distribut
     {ordered.slice(0, shown).map(task => <div key={task.taskId}>
       <p>{MESSAGES[KINDS[task.kind]]} · <code>{task.taskId}</code>{task.state === 'paused' && <> · {MESSAGES.taskPaused}</>}</p>
       <InstallTask initial={task} onSettled={activeTask(task) ? state.refreshGame : historicalSettled} />
+      {task.state === 'needsRecovery' && (task.kind === 'download' && !resourcesEnabled
+        || (task.kind === 'mod-check' || task.kind === 'mod-install') && !modsEnabled
+        || task.kind === 'distribution-install' && !distributionExecutionEnabled)
+        && <p className="storage-note">{MESSAGES.pluginTaskProviderRequired}</p>}
       {distributionExecutionEnabled && task.kind === 'distribution-install' && task.state === 'needsRecovery'
         && <DistributionRecovery taskId={task.taskId} refresh={state.refreshGame} />}
     </div>)}

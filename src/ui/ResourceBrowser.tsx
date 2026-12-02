@@ -78,14 +78,14 @@ export function ResourceBrowser({ enabled, kind, libraryOnly, modPlansEnabled, i
     return () => { active = false; };
   }, [enabled, selected, search.gameVersion, search.loader, refresh]);
   useEffect(() => {
-    if (!rootId || !window.oucl) return; let active = true; let querying = false;
+    if (!enabled || !rootId || !window.oucl) return; let active = true; let querying = false;
     const load = async (): Promise<void> => {
       if (querying) return; querying = true;
       try { const result = await window.oucl!.resourceLibrary(); if (active) { if (result.ok) { setLibrary(result.data.items); setLibraryError(undefined); } else setLibraryError(result.error.messageKey); } }
       catch { if (active) setLibraryError('unavailable'); } finally { querying = false; }
     };
     void load(); const timer = setInterval(() => { void load(); }, 2000); return () => { active = false; clearInterval(timer); };
-  }, [rootId, refresh]);
+  }, [enabled, rootId, refresh]);
   async function download(projectId: string, chosenVersion: string, chosenFile: string, retryOf?: string): Promise<void> {
     if (!window.oucl || downloading) return; setDownloading(true); setError(undefined);
     const key = retryOf ?? `${projectId}:${chosenVersion}:${chosenFile}`; const id = requests.current.get(key) ?? crypto.randomUUID(); requests.current.set(key, id);

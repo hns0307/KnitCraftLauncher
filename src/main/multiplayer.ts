@@ -1,5 +1,5 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron';
-import type { IpcMainInvokeEvent } from 'electron';
+import { BrowserWindow, dialog } from 'electron';
+import type { PluginContext } from './plugin-host.js';
 import { randomUUID } from 'node:crypto';
 import { exactObject, UUID_PATTERN } from '../shared/contracts/handshake.js';
 import { isMultiplayerInput, isMultiplayerRequest, MULTIPLAYER_CHANNEL } from '../shared/contracts/multiplayer.js';
@@ -15,18 +15,16 @@ export function createMultiplayerService(dependencies: MultiplayerDependencies):
 }
 
 /** Registers a single validated primary-frame IPC boundary for room and setup operations. */
-export function registerMultiplayerIpc(getService: () => MultiplayerService | undefined, trusted: (event: IpcMainInvokeEvent) => boolean): void {
+export function registerMultiplayerIpc(service: MultiplayerService, register: PluginContext['handle'], hideBeforeDialog: (id: number) => Promise<void>): void {
   let selecting = false;
-  ipcMain.handle(MULTIPLAYER_CHANNEL, async (event, input: unknown): Promise<MultiplayerResult> => {
+  register(MULTIPLAYER_CHANNEL, async (event, input, trusted): Promise<MultiplayerResult> => {
     const traceId = randomUUID();
     const envelope = exactObject(input, ['contractVersion', 'requestId', 'payload']) ? input : undefined;
     const requestId = typeof envelope?.requestId === 'string' && UUID_PATTERN.test(envelope.requestId) ? envelope.requestId : traceId;
     try {
-      if (!trusted(event)) throw new RoomError('INVALID_SENDER');
+      if (!trusted()) throw new RoomError('INVALID_SENDER');
       if (envelope && envelope.contractVersion !== 1 && isMultiplayerInput(envelope.payload)) throw new RoomError('UNSUPPORTED_CONTRACT');
       if (!isMultiplayerRequest(input)) throw new RoomError('INVALID_ARGUMENT');
-      const service = getService();
-      if (!service) throw new RoomError('UNAVAILABLE');
       const request = input.payload;
       let invite: string | undefined;
       switch (request.action) {
@@ -41,12 +39,14 @@ export function registerMultiplayerIpc(getService: () => MultiplayerService | un
           if (!window || selecting) throw new RoomError('ROOM_BUSY');
           selecting = true;
           try {
+            await hideBeforeDialog(event.sender.id);
+            if (!trusted()) throw new RoomError('INVALID_SENDER');
             const result = await dialog.showOpenDialog(window, {
               title: copy.engineDialog,
               properties: ['openFile'],
               filters: [{ name: 'ZIP', extensions: ['zip'] }],
             });
-            if (!trusted(event)) throw new RoomError('INVALID_SENDER');
+            if (!trusted()) throw new RoomError('INVALID_SENDER');
             const file = result.filePaths[0];
             if (result.canceled || !file) throw new RoomError('CANCELLED');
             await service.importEngine(file);

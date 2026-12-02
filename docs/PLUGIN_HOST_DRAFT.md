@@ -1,5 +1,7 @@
 # ADR 草案 · OUCL 内置插件宿主
 
+> 当前随包插件宿主见 [ADR 005](adr/ADR-005-bundled-plugin-host.md)。本文保留架构评审草案和固定预览迁移记录。
+
 本记录跟踪 [整体迁移 #64](https://github.com/hns0307/OUCL/issues/64) 和 [架构文档 #66](https://github.com/hns0307/OUCL/issues/66)。固定整合包只读预览获批并已在 [PR #67](https://github.com/hns0307/OUCL/pull/67) 的 Windows CI 验证。通用清单、SDK 和后续领域的接口仍是评审草案。
 
 ## 首个增量的架构决策

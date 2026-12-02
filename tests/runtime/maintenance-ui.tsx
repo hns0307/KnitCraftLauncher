@@ -52,7 +52,7 @@ export async function verifyMaintenance() {
   const tasks: TaskSnapshot[] = rows.slice(2).map(row => ({ taskId: row.taskId, kind: 'download', state: 'needsRecovery', stage: 'needsRecovery', bytesDone: 0, revision: 2 }));
   const added: ResourcePayloads['resources:addToInstance'][] = [], retries: ResourcePayloads['resources:download'][] = [];
   const bridge = {
-    handshake: async () => success({ selectedVersion: 1, sessionId: crypto.randomUUID(), capabilities: ['roots.v1', 'instances.v1', 'accounts.v1', 'accounts.online.v1', 'multiplayer.v1', 'settings.v1', 'downloads.v1', 'resources.v1'] }),
+    handshake: async () => success({ selectedVersion: 1, sessionId: crypto.randomUUID(), capabilities: ['roots.v1', 'instances.v1', 'accounts.v1', 'accounts.online.v1', 'skin.v1', 'multiplayer.v1', 'settings.v1', 'downloads.v1', 'resources.v1', 'resources.search.v1'] }),
     listRoots: async () => { rootReads++; return success({ items: [{ rootId, label: 'Removable', available }] }); },
     listAccounts: async () => success({ items: [{ accountId: offline, kind: 'offline', displayName: 'Offline', gameName: 'Offline', ready: true }] }),
     onlineAccounts: async action => {

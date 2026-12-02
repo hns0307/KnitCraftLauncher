@@ -322,3 +322,26 @@ h1{font-size:25px}
 .online-account-list small { overflow-wrap: anywhere; }
 .online-account-textures { display: flex; align-items: center; gap: 16px; }
 .online-account-textures img { width: 120px; height: auto; image-rendering: pixelated; }
+
+.workbench-recovery{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:16px;font-size:12px}
+.plugin-presentation,.plugin-list{display:grid;gap:12px;margin-block:14px}
+.plugin-presentation label{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.plugin-list{padding:0;list-style:none}
+.plugin-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.plugin-list small{display:block;color:var(--muted)}
+.campus-workbench .workspace{grid-template-columns:minmax(0,1fr) 220px}
+.campus-workbench .workspace>.sidebar{grid-column:2;grid-row:1;border-right:0;border-left:1px solid var(--line)}
+.campus-workbench .workspace>.main-content{grid-column:1;grid-row:1}
+.campus-workbench.sidebar-collapsed .workspace{grid-template-columns:minmax(0,1fr) 76px}
+.campus-topbar{background:#e3edf5}
+.campus-brand{display:grid;color:#19344c;gap:2px;white-space:nowrap}
+.campus-brand strong{font-size:18px}
+.campus-brand span{font-size:11px}
+.campus-tasks{white-space:nowrap}
+.campus-notice{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.campus-notice h2{margin:0}
+@media (max-width: 900px){
+  .campus-workbench .workspace{grid-template-columns:minmax(0,1fr) 175px}
+  .campus-topbar{gap:8px}
+  .campus-topbar .top-nav button{padding-inline:10px}
+}

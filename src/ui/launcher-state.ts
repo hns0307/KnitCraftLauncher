@@ -10,10 +10,11 @@ import type { InstanceLoaderIdentity } from '../shared/contracts/instances-v2.js
 import type { MessageKey } from '../shared/locales/messages.js';
 import { rendererTaskReads, TaskQuerySession } from './task-query.js';
 
-export type Page = 'home' | 'downloads' | 'announcements' | 'settings' | 'tools';
+export type Page = string;
 interface LauncherState {
   page: Page; setPage(page: Page): void; rootId: string | undefined; setRoot(rootId: string | undefined): void;
   roots: RootSummary[]; rootError: MessageKey | undefined; refreshRoots(): Promise<void>;
+  identityProviders: { microsoft: boolean; yggdrasil: boolean } | undefined;
   profileError: MessageKey | undefined; accounts: LauncherAccount[]; accountId: string | undefined; selectAccount(id: string | undefined): void;
   instances: InstanceSummary[]; instanceId: string | undefined; selectInstance(id: string): void;
   instanceLoaders: Record<string, InstanceLoaderIdentity>;
@@ -21,7 +22,7 @@ interface LauncherState {
   tasksComplete: boolean; instancesComplete: boolean; historyComplete: boolean; historyRestarted: boolean; historyBrowsing: boolean; gameListBusy: boolean;
   gameListError: MessageKey | undefined; taskQueryErrors: Record<string, MessageKey>;
   loadMoreGame(history?: boolean): Promise<void>; queryTask(taskId: string): Promise<void>;
-  refreshProfiles(): Promise<void>; refreshGame(): Promise<void>; refreshSettings(): Promise<void>;
+  refreshProfiles(onlineAvailable?: boolean): Promise<void>; refreshGame(): Promise<void>; refreshSettings(): Promise<void>;
 }
 let generation = 0;
 let profileGeneration = 0;
@@ -51,14 +52,15 @@ export const useLauncher = create<LauncherState>((set, get) => ({
       get().setRoot(available.find(item => item.rootId === get().rootId)?.rootId ?? available[0]?.rootId);
     } catch { if (revision === rootGeneration) set({ rootError: 'rootsUnavailable' }); }
   },
-  profileError: undefined, accounts: [], accountId: undefined, selectAccount: accountId => { set({ accountId }); },
+  identityProviders: undefined, profileError: undefined, accounts: [], accountId: undefined, selectAccount: accountId => { set({ accountId }); },
   instances: [], instanceLoaders: {}, instanceId: undefined, selectInstance: instanceId => { set({ instanceId }); }, tasks: [], settings: undefined, error: undefined,
   tasksComplete: false, instancesComplete: false, historyComplete: false, historyRestarted: false, historyBrowsing: false, gameListBusy: false, gameListError: undefined, taskQueryErrors: {},
-  refreshProfiles: async () => {
+  refreshProfiles: async (onlineAvailable = true) => {
     const bridge = window.oucl;
     if (!bridge) return;
     const revision = ++profileGeneration;
-    const [result, online] = await Promise.all([bridge.listAccounts().catch(() => undefined), bridge.onlineAccounts?.({ kind: 'list' }).catch(() => undefined)]);
+    const identityProviders = get().identityProviders;
+    const [result, online] = await Promise.all([bridge.listAccounts().catch(() => undefined), onlineAvailable ? bridge.onlineAccounts?.({ kind: 'list' }).catch(() => undefined) : undefined]);
     if (revision !== profileGeneration) return;
     const prior = get();
     const onlineItems = online?.ok && online.data.kind === 'accounts' ? online.data.items : undefined;
@@ -66,8 +68,11 @@ export const useLauncher = create<LauncherState>((set, get) => ({
       ...(result?.ok ? result.data.items : prior.accounts.filter(item => item.kind === 'offline').map(item => ({ ...item, ready: false as const }))),
       ...(onlineItems ?? prior.accounts.filter(item => item.kind !== 'offline').map(item => ({ ...item, ready: false }))),
     ];
+    const previous = prior.accounts.find(item => item.accountId === prior.accountId);
+    if (previous && previous.kind !== 'offline' && identityProviders?.[previous.kind] === false
+      && !accounts.some(item => item.accountId === previous.accountId)) accounts.push({ ...previous, ready: false });
     const selected = accounts.find(item => item.accountId === prior.accountId);
-    const missingOnline = !!bridge.onlineAccounts && !onlineItems;
+    const missingOnline = onlineAvailable && !!bridge.onlineAccounts && !onlineItems && (!identityProviders || identityProviders.microsoft || identityProviders.yggdrasil);
     set({ accounts, accountId: selected?.accountId ?? accounts.find(item => item.ready)?.accountId,
       profileError: !result?.ok ? result?.error.messageKey ?? 'unavailable' : missingOnline ? 'onlineAccountUnavailable' : undefined });
   },

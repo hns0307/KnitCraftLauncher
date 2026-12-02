@@ -171,6 +171,8 @@ export class ModTaskService {
     if (!stored || !this.validReport(root, record, stored.data)) throw new ModContractError('NEEDS_RECOVERY');
     return { report: stored.data.report, errorCode: null };
   }
+  hasLiveTasks(): boolean { return this.jobs.size > 0; }
+
   async get(root: string, taskId: string): Promise<InstanceData['tasks:get'] | undefined> {
     const record = (await this.index(root)).items.find(item => item.taskId === taskId.toLowerCase()); if (!record) return undefined;
     return this.taskView(root, record);

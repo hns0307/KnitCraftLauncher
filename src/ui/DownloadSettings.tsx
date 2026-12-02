@@ -7,7 +7,7 @@ import { useSettingsDraft } from './settings-draft.js';
 import { useLauncher } from './launcher-state.js';
 
 /** Edits only fixed download options; concurrent launch-setting edits use the same CAS revision. */
-export function DownloadSettings({ enabled }: { enabled: boolean }) {
+export function DownloadSettings({ enabled, mirrorEnabled = true }: { enabled: boolean; mirrorEnabled?: boolean }) {
   const { settings, refreshSettings } = useLauncher();
   const [snapshot, setSnapshot] = useState<{ revision: number; value: DownloadPreferences }>();
   const draft = useSettingsDraft(snapshot, DEFAULT_DOWNLOAD_PREFERENCES, (a, b) => a.source === b.source
@@ -39,7 +39,7 @@ export function DownloadSettings({ enabled }: { enabled: boolean }) {
   return <section className="panel settings-launch download-settings"><h2>{MESSAGES.downloadSettings}</h2>
     <label className="setting-row"><strong>{MESSAGES.downloadSource}</strong><select aria-label={MESSAGES.downloadSource} disabled={!enabled || busy}
       value={preferences.source} onChange={event => update({ source: event.target.value === 'bmclapi' ? 'bmclapi' : 'official' })}>
-      <option value="official">{MESSAGES.downloadOfficial}</option><option value="bmclapi">{MESSAGES.downloadMirror}</option></select></label>
+      <option value="official">{MESSAGES.downloadOfficial}</option><option value="bmclapi" disabled={!mirrorEnabled}>{MESSAGES.downloadMirror}</option></select></label>
     <p className="muted small">{MESSAGES.downloadAttribution}</p>
     <details className="advanced-settings"><summary>{MESSAGES.uiAdvancedDownloads}</summary>
     {(['fileConcurrency', 'connectionsPerFile'] as const).map(key => <label className="setting-row" key={key}>

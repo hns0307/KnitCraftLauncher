@@ -1,4 +1,4 @@
-import { ipcRenderer } from 'electron';
+import type { PreloadTransport } from './plugin-bridges.js';
 import { isMultiplayerInput, isMultiplayerResult, MULTIPLAYER_CHANNEL } from '../shared/contracts/multiplayer.js';
 import type { MultiplayerBridge, MultiplayerResult, RoomCode } from '../shared/contracts/multiplayer.js';
 
@@ -6,7 +6,7 @@ function failure(requestId: string, code: RoomCode): MultiplayerResult {
   return { contractVersion: 1, requestId, ok: false, error: { code, traceId: requestId } };
 }
 /** Exposes the launcher-only, versioned room controller. */
-export function createMultiplayerBridge(): MultiplayerBridge {
+export function createMultiplayerBridge(ipcRenderer: PreloadTransport): MultiplayerBridge {
   return { async multiplayer(payload) {
     const requestId = crypto.randomUUID();
     if (!isMultiplayerInput(payload)) return failure(requestId, 'INVALID_ARGUMENT');
