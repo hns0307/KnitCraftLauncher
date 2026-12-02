@@ -259,7 +259,12 @@ export class InstallerService {
       isolation: input.isolation === 'inherit' ? defaultIsolation ? 'on' : 'off' : input.isolation,
       instanceId: input.rootId, taskId: input.rootId, state: 'installing', revision: 1 });
     const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
-    const task = await this.storage.accept(input.rootId, requestId, 'install', digest);
+    let task = await this.storage.findAccepted(input.rootId, requestId, 'install', digest);
+    if (!task) {
+      await this.metadata.requireSupportedJava(input.mcVersionId);
+      if (this.closed) throw new InstallerError('INSTALL_FAILED');
+      task = await this.storage.accept(input.rootId, requestId, 'install', digest);
+    }
     if (this.live.has(task.taskId)) return { taskId: task.taskId };
     const instanceId = installIdentity(task.taskId, 'instance'); const old = await this.storage.readInstance(instanceId);
     if (old) {
