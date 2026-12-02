@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
 import { useLauncher } from './launcher-state.js';
@@ -17,6 +17,13 @@ export function AccountsPanel({ enabled, onManage }: { enabled: boolean; onManag
   const [saving, setSaving] = useState(false); const [error, setError] = useState<MessageKey>(); const request = useRef<string | undefined>(undefined);
   const accountPicker = useRef<HTMLSelectElement>(null);
   const nicknameInput = useRef<HTMLInputElement>(null);
+  const gameNameHintId = useId();
+  const gameNameErrorId = useId();
+  const displayName = nickname.trim();
+  const validGameName = /^[A-Za-z0-9_]{3,16}$/.test(gameName);
+  const showGameNameError = gameName.length > 0 && !validGameName;
+  const canCreate = !saving && displayName.length > 0 && validGameName;
+
   useEffect(() => {
     function open(): void {
       const picker = accountPicker.current;
@@ -29,9 +36,10 @@ export function AccountsPanel({ enabled, onManage }: { enabled: boolean; onManag
     return () => { window.removeEventListener(ACCOUNT_SETUP_EVENT, open); };
   }, [enabled, accounts.length]);
   async function create(): Promise<void> {
-    if (!window.oucl || saving) return; setSaving(true); setError(undefined); request.current ??= crypto.randomUUID();
+    if (!window.oucl || !canCreate) return;
+    setSaving(true); setError(undefined); request.current ??= crypto.randomUUID();
     try {
-      const result = await window.oucl.createOfflineAccount(request.current, { displayName: nickname.trim(), gameName });
+      const result = await window.oucl.createOfflineAccount(request.current, { displayName, gameName });
       if (result.ok) { await refreshProfiles(); selectAccount(result.data.account.accountId); request.current = undefined; setExpanded(false); setNickname(''); setGameName(''); }
       else { setError(result.error.messageKey); if (result.error.code !== 'TIMEOUT') request.current = undefined; }
     } catch { setError('unavailable'); } finally { setSaving(false); }
@@ -43,8 +51,15 @@ export function AccountsPanel({ enabled, onManage }: { enabled: boolean; onManag
     {onManage && <button className="text-button" onClick={onManage}>{MESSAGES.uiAccountCenter}</button>}
     {expanded && <form className="account-form" onSubmit={e => { e.preventDefault(); void create(); }}>
       <label>{MESSAGES.accountNickname}<input ref={nicknameInput} autoFocus maxLength={80} value={nickname} onChange={e => { setNickname(e.target.value); request.current = undefined; }} /></label>
-      <label>{MESSAGES.accountGameName}<input maxLength={16} value={gameName} onChange={e => { setGameName(e.target.value); request.current = undefined; }} /></label>
-      <p className="muted small">{MESSAGES.offlineNotice}</p><button type="submit" disabled={saving || !nickname.trim() || !/^[A-Za-z0-9_]{3,16}$/.test(gameName)}>{saving ? MESSAGES.accountCreating : MESSAGES.accountCreate}</button>
+      <label>{MESSAGES.accountGameName}
+        <input maxLength={16} value={gameName} aria-invalid={showGameNameError}
+          aria-describedby={showGameNameError ? `${gameNameHintId} ${gameNameErrorId}` : gameNameHintId}
+          onChange={e => { setGameName(e.target.value); request.current = undefined; }} />
+      </label>
+      <p id={gameNameHintId} className="muted small">{MESSAGES.accountGameNameHint}</p>
+      <div id={gameNameErrorId} className="form-error" role="status">{showGameNameError && MESSAGES.accountGameNameInvalid}</div>
+      <p className="muted small">{MESSAGES.offlineNotice}</p>
+      <button type="submit" disabled={!canCreate}>{saving ? MESSAGES.accountCreating : MESSAGES.accountCreate}</button>
     </form>}{error && <p className="form-error" role="alert">{MESSAGES[error]}</p>}
   </div>;
 }
