@@ -44,6 +44,44 @@ function fixture(plugins: MainPlugin[], requiredCapabilities: Capability[] = [],
   return { host, handlers, rejectSender() { authorized = false; } };
 }
 
+test('publishes an enabled plugin only after the preference saves', async () => {
+  const id = 'oucl.preview';
+  const capability = 'preview.v1';
+  const settings = { ...defaultPluginSettings(), enabled: { [id]: false } };
+  const entry: MainPlugin = {
+    manifest: manifest('preview', { capabilities: [capability], channels: ['test:preview'] }),
+    entry: context => { context.handle('test:preview', (_event, _input, trusted) => trusted()); },
+  };
+  const pendingSaves: { begin(): void; settle(error?: Error): void }[] = [];
+  const save = () => new Promise<void>((resolve, reject) => {
+    const request = pendingSaves.shift()!;
+    request.settle = error => { if (error) reject(error); else resolve(); };
+    request.begin();
+  });
+  const { host, handlers } = fixture([entry], [], settings, save);
+  await host.start();
+
+  async function attempt(error?: Error) {
+    const request = { begin() {}, settle(_error?: Error) {} };
+    const started = new Promise<void>(resolve => { request.begin = resolve; });
+    pendingSaves.push(request);
+    const pending = host.configure({ kind: 'enable', id, enabled: true }, permitted);
+    const result = pending.then(() => 'saved', () => 'failed');
+    await started;
+    const before = { capabilities: host.capabilities(), authorized: handlers.get('test:preview')?.(event, {}) };
+    request.settle(error);
+    assert.equal(await result, error ? 'failed' : 'saved');
+    assert.deepEqual(before, { capabilities: [], authorized: false });
+  }
+
+  await attempt(new Error('preference write failed'));
+  assert.deepEqual(host.capabilities(), []);
+  assert.equal(handlers.has('test:preview'), false);
+  await attempt();
+  assert.deepEqual(host.capabilities(), [capability]);
+  assert.equal(handlers.get('test:preview')?.(event, {}), true);
+});
+
 test('resolves versioned dependencies and disposes in reverse order', async () => {
   const operations: string[] = [];
   const plugins = [

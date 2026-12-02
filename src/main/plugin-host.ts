@@ -138,17 +138,22 @@ export class PluginHost {
   isEnabled(id: string): boolean { return this.active.get(id)?.visible === true; }
 
   service<K extends Service>(key: K): MainServices[K] | undefined {
-    const owner = this.owners.get(key);
-    const entry = owner ? this.active.get(owner) : undefined;
-    return entry?.visible ? entry.services.get(key) as MainServices[K] | undefined : undefined;
+    return this.findService(key);
   }
 
-  private context(id: string, activation: ActivePlugin, manifest: PluginManifest): PluginContext {
+  private findService<K extends Service>(key: K, staged?: ReadonlySet<string>): MainServices[K] | undefined {
+    const owner = this.owners.get(key);
+    if (!owner) return undefined;
+    const entry = this.active.get(owner);
+    return entry && (entry.visible || staged?.has(owner)) ? entry.services.get(key) as MainServices[K] | undefined : undefined;
+  }
+
+  private context(id: string, activation: ActivePlugin, manifest: PluginManifest, staged: ReadonlySet<string>): PluginContext {
     const get = <K extends Service>(key: K): MainServices[K] | undefined => {
       const owner = this.owners.get(key);
       if (!owner) return undefined;
       if (!manifest.dependencies?.some(dep => dep.id === owner)) throw new Error('UNDECLARED_SERVICE_DEPENDENCY');
-      return this.service(key);
+      return this.findService(key, staged);
     };
     return {
       environment: this.options.environment,
@@ -179,7 +184,7 @@ export class PluginHost {
         if (!manifest.capabilities?.includes(capability)) throw new Error('UNDECLARED_PLUGIN_CAPABILITY');
         activation.withheld.add(capability);
       },
-      isEnabled: key => this.isEnabled(key),
+      isEnabled: key => this.isEnabled(key) || staged.has(key),
       provide: (key, value) => {
         if (this.owners.get(key) !== id || activation.services.has(key)) throw new Error('UNDECLARED_PLUGIN_SERVICE');
         activation.services.set(key, value);
@@ -197,34 +202,43 @@ export class PluginHost {
     const order = new Set<string>();
     this.resolve(id, new Set(), order, include);
     const started: string[] = [];
-    for (const key of order) {
-      if (startup && this.diagnostics.has(key)) continue;
-      try {
-        const required = this.bundled.get(key)?.manifest.dependencies?.find(dep => !dep.optional && !this.isEnabled(dep.id));
-        if (required) throw new PluginHostError('missing', required.id);
-        await this.activate(key);
-        started.push(key);
-      } catch (error) {
-        this.recordFailure(key, error);
-        if (key !== id) continue;
-        for (const live of started.slice().reverse()) if (!this.requested(live)) await this.dispose(live, 'rollback');
-        throw error;
+    const staged = new Set<string>();
+    try {
+      for (const key of order) {
+        if (startup && this.diagnostics.has(key)) continue;
+        try {
+          const required = this.bundled.get(key)?.manifest.dependencies?.find(dep =>
+            !dep.optional && !this.isEnabled(dep.id) && !staged.has(dep.id));
+          if (required) throw new PluginHostError('missing', required.id);
+          await this.activate(key, startup, staged);
+          started.push(key);
+          if (!startup) staged.add(key);
+        } catch (error) {
+          this.recordFailure(key, error);
+          if (key !== id) continue;
+          for (const live of started.reverse()) {
+            if (!startup || !this.requested(live)) await this.dispose(live, 'rollback');
+          }
+          throw error;
+        }
       }
+      return started;
+    } finally {
+      staged.clear();
     }
-    return started;
   }
 
-  private async activate(id: string): Promise<void> {
+  private async activate(id: string, publish: boolean, staged: ReadonlySet<string>): Promise<void> {
     if (this.draining.has(id)) throw new PluginHostError('draining', id);
     const plugin = this.bundled.get(id)!;
     const activation: ActivePlugin = { visible: false, pendingCommands: 0, channels: new Map(), taskKinds: new Set(), releaseProviders: [], disposers: [], ownerHooks: [], hideHooks: [],
       busy: [], services: new Map(), withheld: new Set() };
     this.active.set(id, activation);
     try {
-      await plugin.entry?.(this.context(id, activation, plugin.manifest));
+      await plugin.entry?.(this.context(id, activation, plugin.manifest, staged));
       if (activation.taskKinds.size !== (plugin.manifest.tasks?.length ?? 0)) throw new Error('MISSING_TASK_PROVIDERS');
       if (activation.channels.size !== (plugin.manifest.channels?.length ?? 0)) throw new Error('MISSING_PLUGIN_HANDLERS');
-      activation.visible = true;
+      activation.visible = publish;
       this.diagnostics.delete(id);
     } catch (error) {
       await this.dispose(id, 'rollback');
@@ -297,6 +311,11 @@ export class PluginHost {
         throw error;
       }
       this.settings = next;
+      // Publish staged activations only after the enable preference has been saved.
+      for (const id of started) {
+        const activation = this.active.get(id);
+        if (activation) activation.visible = true;
+      }
       if (!action.enabled) {
         this.diagnostics.delete(action.id);
         void this.dispose(action.id, 'disable');
