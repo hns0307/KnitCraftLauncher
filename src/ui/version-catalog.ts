@@ -5,7 +5,7 @@ export type CatalogView = Omit<CatalogData, 'page'> & CatalogData['page'];
 
 /** Reads one page for browsing or a complete category for local search. */
 export async function readCatalogView(
-  bridge: CatalogBridge, query: CatalogQuery, allPages: boolean, signal: AbortSignal,
+  bridge: Pick<CatalogBridge, 'catalog'>, query: CatalogQuery, allPages: boolean, signal: AbortSignal,
 ): Promise<{ data: CatalogView } | { error: MessageKey }> {
   signal.throwIfAborted();
   const first = await bridge.catalog(query);

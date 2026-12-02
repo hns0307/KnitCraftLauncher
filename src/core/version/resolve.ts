@@ -1,6 +1,8 @@
 import type { ClientVersion, ResolvedClientVersion, ResolvedLibrary, VersionEnvironment, VersionLibrary } from './types.js';
 import { identifier, parseClientVersion, requireMetadata, VersionError } from './validation.js';
 import { rulesAllow, selectArguments, tokenizeLegacyArguments } from './arguments.js';
+import { LEGACY_JAVA_MAJOR } from '../../shared/contracts/java-versions.js';
+import type { InstallRequirements } from '../../shared/contracts/catalog.js';
 
 /** Maven versions override by group/artifact/classifier/extension, never basename. */
 function libraryIdentity(name: string): string {
@@ -9,8 +11,7 @@ function libraryIdentity(name: string): string {
   return `${group}:${artifact}:${classifier}@${extension}`;
 }
 
-/** Resolves one selected descriptor from verified inputs; performs no IO or hashing. */
-export function resolveClientVersion(targetId: string, documents: Readonly<Record<string, unknown>>, environment: VersionEnvironment): ResolvedClientVersion {
+function clientVersionChain(targetId: string, documents: Readonly<Record<string, unknown>>): ClientVersion[] {
   requireMetadata(identifier(targetId));
   const chain: ClientVersion[] = []; const seen = new Set<string>();
   let next: string | undefined = targetId;
@@ -21,15 +22,31 @@ export function resolveClientVersion(targetId: string, documents: Readonly<Recor
     const version = parseClientVersion(documents[next]); requireMetadata(version.id === next);
     seen.add(next); chain.push(version); next = version.inheritsFrom;
   }
-  chain.reverse();
-  let mainClass: string | undefined; let type = 'release'; let javaMajor = 8;
+  return chain.reverse();
+}
+
+function javaRequirement(chain: readonly ClientVersion[]): InstallRequirements {
+  const declared = chain.findLast(version => version.javaVersion !== undefined)?.javaVersion;
+  return declared ? { javaMajor: declared.majorVersion, source: 'official' }
+    : { javaMajor: LEGACY_JAVA_MAJOR, source: 'legacy-default' };
+}
+
+/** Reads the effective Java requirement from the verified descriptor chain. */
+export function resolveInstallRequirements(targetId: string, documents: Readonly<Record<string, unknown>>): InstallRequirements {
+  return javaRequirement(clientVersionChain(targetId, documents));
+}
+
+/** Resolves one selected descriptor from verified inputs; performs no IO or hashing. */
+export function resolveClientVersion(targetId: string, documents: Readonly<Record<string, unknown>>, environment: VersionEnvironment): ResolvedClientVersion {
+  const chain = clientVersionChain(targetId, documents);
+  const { javaMajor } = javaRequirement(chain);
+  let mainClass: string | undefined; let type = 'release';
   let client: ResolvedClientVersion['client'] | undefined; let jarVersionId = '';
   let assetIndex: { value: NonNullable<ResolvedClientVersion['assetIndex']>; sourceVersionId: string } | undefined; let assets: string | undefined;
   const libraries = new Map<string, { library: VersionLibrary; sourceVersionId: string }>(); let gameArguments: string[] = []; const jvmArguments: string[] = [];
   for (const version of chain) {
     if (version.mainClass !== undefined) mainClass = version.mainClass;
     if (version.type !== undefined) type = version.type;
-    if (version.javaVersion !== undefined) javaMajor = version.javaVersion.majorVersion;
     if (version.downloads?.client) { client = version.downloads.client; jarVersionId = version.id; }
     if (version.assetIndex) assetIndex = { value: version.assetIndex, sourceVersionId: version.id };
     if (version.assets !== undefined) assets = version.assets;

@@ -11,9 +11,13 @@ import { parseCatalogCache } from '../src/services/storage/catalog-cache.js';
 import type { CatalogCache } from '../src/services/storage/catalog-cache.js';
 import type { RecordEnvelope } from '../src/services/storage/records.js';
 import { StorageClient } from '../src/services/workers/storage-client.js';
-import { catalogFailure, isCatalogQuery, isCatalogResult } from '../src/shared/contracts/catalog.js';
+import { catalogFailure, INSTALL_REQUIREMENTS_CHANNEL, isCatalogQuery, isCatalogResult, isInstallRequirementsResult } from '../src/shared/contracts/catalog.js';
 import type { CatalogQuery } from '../src/shared/contracts/catalog.js';
-import { handleCatalog } from '../src/ipc/catalog.js';
+import { handleCatalog, handleInstallRequirements } from '../src/ipc/catalog.js';
+import { createCatalogBridge } from '../src/ipc/preload-core.js';
+import { createPluginBridges } from '../src/ipc/plugin-bridges.js';
+import catalogManifest from '../src/plugins/catalog/manifest.js';
+import type { CatalogBridge } from '../src/shared/contracts/catalog.js';
 import { readCatalogView } from '../src/ui/version-catalog.js';
 
 const stamp = '2026-10-24T00:00:00.000Z'; const now = Date.parse(stamp);
@@ -137,6 +141,54 @@ test('descriptor resolution verifies official metadata before returning the clie
   await assert.rejects(service.resolve('missing', { os: 'windows', arch: 'x64', osVersion: '10.0', features: {} }), { code: 'INVALID_ARGUMENT' });
   const corrupt = new CatalogService(new OfficialMetadataReader(async input => new Response(String(input) === MANIFEST_URL ? body : descriptorBody + ' ')), new MemoryRepository(), () => now);
   await assert.rejects(corrupt.resolve('1.21.1', { os: 'windows', arch: 'x64', osVersion: '10.0', features: {} }), { code: 'UNTRUSTED_MANIFEST' });
+});
+
+test('install requirements reach preload from verified Minecraft descriptors, including legacy and inherited Java', async () => {
+  const base = { ...descriptor, javaVersion: undefined };
+  const rows = [
+    { ...base, id: '1.20.1', javaVersion: { majorVersion: 17 } },
+    { ...base, id: '26.1', javaVersion: { majorVersion: 25 } },
+    { ...base, id: 'legacy' },
+    { id: 'child', inheritsFrom: '1.20.1' },
+  ].map(value => {
+    const text = JSON.stringify(value);
+    const digest = createHash('sha1').update(text).digest('hex');
+    return { text, entry: { ...entry, id: value.id, sha1: digest, url: `https://piston-meta.mojang.com/v1/packages/${digest}/${value.id}.json` } };
+  });
+  const reads: string[] = [];
+  const service = new CatalogService(new OfficialMetadataReader(async input => {
+    const url = String(input); reads.push(url);
+    if (url === MANIFEST_URL) return new Response(JSON.stringify({ versions: rows.map(row => row.entry) }));
+    const row = rows.find(row => row.entry.url === url);
+    assert.ok(row, 'requirements must read only the manifest and version descriptors');
+    return new Response(row.text);
+  }), new MemoryRepository(), () => now);
+  const trace = '00000000-0000-4000-8000-000000000002';
+  const bridge = createPluginBridges([{ manifest: catalogManifest, entry: createCatalogBridge }], {
+    invoke: async (channel, input) => {
+      assert.equal(channel, INSTALL_REQUIREMENTS_CHANNEL);
+      return handleInstallRequirements(input, true, trace, id => service.installRequirements(id));
+    },
+    on() { throw new Error('Unexpected event subscription'); },
+    removeListener() { throw new Error('Unexpected event subscription'); },
+  }) as CatalogBridge;
+  const [supported, unsupported, duplicate] = await Promise.all(['1.20.1', '26.1', '26.1'].map(mcVersionId => bridge.installRequirements({ mcVersionId })));
+  assert.ok(supported?.ok && unsupported?.ok && duplicate?.ok);
+  assert.deepEqual(supported.data, { javaMajor: 17, source: 'official' });
+  assert.deepEqual(unsupported.data, { javaMajor: 25, source: 'official' });
+  assert.deepEqual(duplicate.data, unsupported.data);
+  assert.equal(reads.filter(url => url === rows[1]?.entry.url).length, 1);
+  assert.deepEqual(await service.installRequirements('legacy'), { javaMajor: 8, source: 'legacy-default' });
+  assert.deepEqual(await service.installRequirements('child'), supported.data);
+  assert.equal(isInstallRequirementsResult({ ...unsupported, data: { ...unsupported.data, url: 'secret' } }, unsupported.requestId), false);
+  assert.equal(isInstallRequirementsResult({ ...unsupported, data: { javaMajor: 25, source: 'legacy-default' } }, unsupported.requestId), false);
+  assert.equal(isInstallRequirementsResult(unsupported, trace), false);
+
+  const envelope = { contractVersion: 1, requestId: trace, payload: { mcVersionId: '26.1' } };
+  const neverRead = async (): Promise<never> => assert.fail('Invalid requests must not reach the catalog');
+  assert.deepEqual(await handleInstallRequirements(envelope, false, trace, neverRead), catalogFailure(trace, 'INVALID_SENDER', trace));
+  assert.deepEqual(await handleInstallRequirements({ ...envelope, payload: { mcVersionId: '../26.1' } }, true, trace, neverRead), catalogFailure(trace, 'INVALID_ARGUMENT', trace));
+  await assert.rejects(service.installRequirements('unknown'), { code: 'INVALID_ARGUMENT' });
 });
 
 test('catalog IPC rejects paths/URLs and invalid senders before network access, and validates output', async () => {

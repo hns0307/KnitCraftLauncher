@@ -21,7 +21,8 @@ const resolved = resolveClientVersion('child', {
 const hashes = { base: 'e'.repeat(40), child: 'f'.repeat(40) };
 const document: JsonDocument = { body, sha1, sha256: createHash('sha256').update(body).digest('hex') };
 function catalog(version: ResolvedClientVersion = resolved, metadataSha1ByVersion: Record<string, string> = hashes) {
-  return { async resolve(id: string, actual: VersionEnvironment) {
+  return { async installRequirements() { return { javaMajor: version.javaMajor, source: 'official' as const }; },
+    async resolve(id: string, actual: VersionEnvironment) {
     assert.equal(id, 'child'); assert.deepEqual(actual, environment);
     return { version, metadataSha1: hashes.child, metadataSha1ByVersion, versionDocuments: {} };
   } };
@@ -32,6 +33,14 @@ test('first-release install metadata refuses unsupported OS or architecture befo
   const service = new InstallMetadataService(catalog(), reader);
   await assert.rejects(service.prepare('child', { ...environment, arch: 'x86' }), { code: 'INVALID_ARGUMENT' });
   await assert.rejects(service.prepare('child', { ...environment, os: 'linux' }), { code: 'INVALID_ARGUMENT' });
+});
+
+test('unsupported Java is rejected before reading the asset index', async () => {
+  const service = new InstallMetadataService(catalog({ ...resolved, javaMajor: 25 }), {
+    async read() { assert.fail('Unsupported Java should stop metadata preparation before reading the asset index'); },
+  });
+  await assert.rejects(service.requireSupportedJava('child'), { code: 'JAVA_INCOMPATIBLE' });
+  await assert.rejects(service.prepare('child', environment), { code: 'JAVA_INCOMPATIBLE' });
 });
 
 test('install metadata keeps each descriptor origin and exact validated asset-index bytes', async () => {
