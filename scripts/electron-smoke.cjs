@@ -2,6 +2,7 @@ const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { seedSave, verifyGameReadSave, verifyRelocation, verifySave } = require('./portable-relocation-fixture.cjs');
 
 app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('disable-background-networking');
@@ -13,7 +14,8 @@ let finished = false;
 const { edition, manifests } = JSON.parse(process.env.OUCL_SMOKE_CATALOG);
 const campus = edition.id === 'campus';
 const fullEdition = edition.id !== 'minimal';
-const restart = process.env.OUCL_SMOKE_MODE === 'restart';
+const relocate = process.env.OUCL_SMOKE_MODE === 'relocate';
+const restart = relocate || process.env.OUCL_SMOKE_MODE === 'restart';
 const offlineProfile = { displayName: '玩家甲', gameName: 'OUCL_Smoke' };
 const selection = process.env.OUCL_SMOKE_SELECTION && require('./smoke-launch-selection.cjs')(process.env.OUCL_SMOKE_SELECTION, offlineProfile.gameName);
 const channels = new Set();
@@ -352,6 +354,7 @@ async function verifyVanilla(window) {
   }
   await require('./smoke-task-center.cjs')(window, instanceId, until);
   assert.equal(minecraft.deniedRequests(), 0);
+  if (process.env.OUCL_SMOKE_PORTABLE) await seedSave({ rootId: root.rootId, instanceId });
   await writeFile(path.join(process.env.OUCL_SMOKE_PROFILE, 'smoke-game.json'), JSON.stringify({
     rootId: root.rootId, instanceId, accountId, taskId: install.data.taskId, sessionId,
   }));
@@ -385,6 +388,22 @@ async function verifyRestart(window) {
     assert.equal(visible.instance.instanceId, persisted.instanceId);
     assert.equal(visible.task.state, 'completed');
     assert.equal(visible.session.state, 'exited');
+    if (process.env.OUCL_SMOKE_PORTABLE) {
+      await verifySave(window, persisted);
+      minecraft.blockNetwork();
+      const run = script => window.webContents.executeJavaScript(script);
+      const launch = await run(`window.oucl.launchGame(crypto.randomUUID(), ${JSON.stringify({
+        instanceId: persisted.instanceId, accountId: persisted.accountId, expectedRevision: visible.instance.revision,
+      })})`);
+      assert.ok(launch.ok, JSON.stringify(launch));
+      const { sessionId } = (await taskResult(window, launch.data.taskId)).result;
+      await verifyGameReadSave(persisted);
+      const stop = await run(`window.oucl.stopGame(crypto.randomUUID(), ${JSON.stringify({ sessionId, mode: 'force', confirmed: true })})`);
+      assert.ok(stop.ok, JSON.stringify(stop));
+      await taskResult(window, stop.data.taskId);
+      assert.equal(minecraft.deniedRequests(), 0);
+      console.log('SMOKE_PORTABLE_RELOCATION_RESTART_PASS');
+    }
   }
   console.log('SMOKE_' + edition.id.toUpperCase() + '_PROFILE_RESTART_PASS');
   clearTimeout(timeout);
@@ -427,6 +446,14 @@ async function run(window) {
     assert.equal(renderer.bridgeKeys.includes('saveForumDraft'), campus);
     assert.equal(renderer.bridgeKeys.includes('distributionSources'), campus);
     assert.equal(await window.webContents.executeJavaScript("Boolean(document.querySelector('[data-page=announcements]'))"), campus);
+    if (relocate) {
+      await verifyRelocation(window, until);
+      console.log('SMOKE_PORTABLE_RELOCATION_PASS');
+      clearTimeout(timeout);
+      window.destroy();
+      app.quit();
+      return;
+    }
     if (restart) return await verifyRestart(window);
     const essential = await toggle(window, 'oucl.profiles', false);
     assert.equal(essential.error, 'required');

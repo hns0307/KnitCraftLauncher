@@ -6,7 +6,7 @@ import { MESSAGES } from '../locales/messages.js';
 export const ROOTS_CAPABILITY = 'roots.v1' as const;
 export const ROOTS_LIST_CHANNEL = 'roots:list' as const;
 export const ROOTS_CHOOSE_CHANNEL = 'roots:choose' as const;
-export type RootCode = AppError['code'] | 'ROOT_UNAVAILABLE' | 'ROOT_OUT_OF_SCOPE' | 'PERMISSION_DENIED';
+export type RootCode = AppError['code'] | 'ROOT_UNAVAILABLE' | 'ROOT_OUT_OF_SCOPE' | 'PERMISSION_DENIED' | 'ROOT_MISMATCH' | 'ROOT_BUSY';
 export interface RootError extends Omit<AppError, 'code'> { code: RootCode }
 export interface RootSummary { rootId: string; label: string; available: boolean }
 export interface RootsRequest { contractVersion: 1; requestId: string; payload: Record<string, never> }
@@ -23,6 +23,7 @@ const ERROR_MAP: Record<RootCode, { category: AppError['category']; key: Message
   INVALID_SENDER: { category: 'permission', key: 'invalidSender' }, TIMEOUT: { category: 'system', key: 'timeout' }, UNAVAILABLE: { category: 'system', key: 'unavailable' },
   ROOT_UNAVAILABLE: { category: 'disk', key: 'rootUnavailable' }, ROOT_OUT_OF_SCOPE: { category: 'permission', key: 'rootOutOfScope' },
   PERMISSION_DENIED: { category: 'permission', key: 'permissionDenied' },
+  ROOT_MISMATCH: { category: 'validation', key: 'rootMismatch' }, ROOT_BUSY: { category: 'biz', key: 'rootBusy' },
 };
 /** Accepts no renderer-supplied paths, filters or unknown fields. */
 export function isRootsRequest(value: unknown): value is RootsRequest {
@@ -33,7 +34,7 @@ export function isRootsRequest(value: unknown): value is RootsRequest {
 export function rootsFailure<T extends RootsData>(requestId: string, code: RootCode, traceId: string): RootsResult<T> {
   const spec = ERROR_MAP[code];
   return { contractVersion: 1, requestId, ok: false, error: { category: spec.category, code, messageKey: spec.key,
-    retryable: ['TIMEOUT', 'UNAVAILABLE', 'ROOT_UNAVAILABLE', 'PERMISSION_DENIED'].includes(code), traceId } };
+    retryable: ['TIMEOUT', 'UNAVAILABLE', 'ROOT_UNAVAILABLE', 'PERMISSION_DENIED', 'ROOT_MISMATCH', 'ROOT_BUSY'].includes(code), traceId } };
 }
 function label(value: unknown): value is string {
   const prefix = `${MESSAGES.rootLabel} `;

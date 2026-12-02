@@ -24,12 +24,21 @@ export class InstallArtifacts {
   private runtime?: Promise<InstallRuntime>;
   private readonly requestBudget = new RequestBudget();
   private closed = false;
+  private relocating = false;
 
   constructor(private readonly storage: StorageClient, private readonly entry: string | URL,
     private readonly downloadPreferences: () => Readonly<DownloadPreferences>, private readonly request: typeof fetch) {}
 
+  /** Keeps the registration stable while an object store is open or opening. */
+  reserveRelocation(): (() => void) | undefined {
+    if (this.runtime || this.relocating) return undefined;
+    this.relocating = true;
+    return () => { this.relocating = false; };
+  }
+
   async open(): Promise<InstallRuntime> {
     if (this.closed) throw new InstallerError('INSTALL_FAILED');
+    if (this.relocating) throw new InstallerError('ROOT_UNAVAILABLE');
     if (!this.runtime) {
       let retrySafe = true;
       const pending = (async () => {

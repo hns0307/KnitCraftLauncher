@@ -7,5 +7,5 @@ export default declarePlugin({
   sdkVersion: 1,
   capabilities: [ROOTS_CAPABILITY],
   channels: [ROOTS_LIST_CHANNEL, ROOTS_CHOOSE_CHANNEL],
-  dependencies: [{ id: 'oucl.storage', major: 1 }],
+  dependencies: [{ id: 'oucl.storage', major: 1 }, { id: 'oucl.artifacts', major: 1, optional: true }],
 });

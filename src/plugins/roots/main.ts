@@ -8,22 +8,25 @@ import type { PluginContext } from '../../main/plugin-host.js';
 
 export default async function activate(context: PluginContext): Promise<void> {
   const { userData, portableGameDirectory, hideBeforeDialog } = context.environment;
-  const roots = new RootService(context.require('storage'), [app.getAppPath(), process.resourcesPath, userData]);
+  const roots = new RootService(context.require('storage'), [app.getAppPath(), process.resourcesPath, userData], () => {
+    const artifacts = context.get('artifacts');
+    return artifacts ? artifacts.reserveRelocation() : () => {};
+  });
   if (portableGameDirectory) {
     try { await roots.ensureDefault(portableGameDirectory); }
     catch { console.warn(JSON.stringify({ level: 'warn', event: 'default-root-unavailable', code: 'ROOT_UNAVAILABLE' })); }
   }
   context.handle(ROOTS_LIST_CHANNEL, (_event, input, trusted) => handleRoots(input, trusted(), randomUUID(), () => roots.list()));
   context.handle(ROOTS_CHOOSE_CHANNEL, (event, input, trusted) => handleRoots(input, trusted(), randomUUID(), async () => {
-    if (portableGameDirectory) return roots.ensureDefault(portableGameDirectory);
-    return roots.choose(async () => {
+    return roots.choose(async relocating => {
       const owner = BrowserWindow.fromWebContents(event.sender);
       if (!owner || !trusted()) throw new RootError('INVALID_SENDER');
       await hideBeforeDialog(event.sender.id);
       if (!trusted()) throw new RootError('INVALID_SENDER');
-      const result = await dialog.showOpenDialog(owner, { title: MESSAGES.storageTitle, properties: ['openDirectory', 'createDirectory'] });
+      const result = await dialog.showOpenDialog(owner, { title: relocating ? MESSAGES.relocateStorage : MESSAGES.storageTitle,
+        properties: relocating ? ['openDirectory'] : ['openDirectory', 'createDirectory'] });
       if (!trusted()) throw new RootError('INVALID_SENDER');
       return result.canceled ? undefined : result.filePaths[0];
-    });
+    }, portableGameDirectory, trusted);
   }));
 }

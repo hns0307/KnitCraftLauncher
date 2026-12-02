@@ -176,6 +176,11 @@ async function storage(directory: string, ownerToken?: string): Promise<void> {
         else if (command.kind === 'profiles:set') profiles = await store.write('launch-profiles', command.expectedRevision, command.data, parseLaunchProfiles);
         else if (command.kind === 'installation:get') installation = await store.read('installation', parseInstallation);
         else if (command.kind === 'installation:set') installation = await store.write('installation', 0, command.data, parseInstallation);
+        else if (command.kind === 'installation:relocate') {
+          const previous = await store.read('installation', parseInstallation);
+          if (previous?.data.rootId !== command.data.rootId) throw new StorageError('REVISION_CONFLICT');
+          installation = await store.write('installation', command.expectedRevision, command.data, parseInstallation);
+        }
         else if (command.kind === 'catalog:get') catalog = await store.read('catalog', parseCatalogCache);
         else if (command.kind === 'catalog:set') catalog = await store.write('catalog', command.expectedRevision, command.data, parseCatalogCache);
         else if (command.kind === 'instances:get') instances = await store.read('instances', parseInstanceIndex);
