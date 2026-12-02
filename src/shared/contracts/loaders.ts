@@ -17,7 +17,7 @@ export interface LoaderData {
   'loaders:create': { taskId: string };
 }
 export type LoaderCode = AppError['code'] | 'NETWORK_FAILED' | 'UNTRUSTED_METADATA' | 'VERSION_UNSUPPORTED'
-  | 'ROOT_UNAVAILABLE' | 'NAME_CONFLICT' | 'INSTALL_FAILED' | 'NEEDS_RECOVERY' | 'REVISION_CONFLICT';
+  | 'ROOT_UNAVAILABLE' | 'NAME_CONFLICT' | 'INSTALL_FAILED' | 'NEEDS_RECOVERY' | 'REVISION_CONFLICT' | 'JAVA_INCOMPATIBLE';
 export interface LoaderError extends Omit<AppError, 'code'> { code: LoaderCode }
 export type LoaderResult<C extends LoaderChannel> = { contractVersion: 1; requestId: string; ok: true; data: LoaderData[C] }
   | { contractVersion: 1; requestId: string; ok: false; error: LoaderError };
@@ -38,6 +38,7 @@ const ERRORS: Record<LoaderCode, { category: AppError['category']; key: MessageK
   NETWORK_FAILED: { category: 'network', key: 'resourceNetworkFailed', retryable: true },
   UNTRUSTED_METADATA: { category: 'network', key: 'untrustedManifest', retryable: false },
   VERSION_UNSUPPORTED: { category: 'minecraft', key: 'loaderVersionUnsupported', retryable: false },
+  JAVA_INCOMPATIBLE: { category: 'validation', key: 'installJavaUnavailable', retryable: false },
   ROOT_UNAVAILABLE: { category: 'disk', key: 'rootUnavailable', retryable: true },
   NAME_CONFLICT: { category: 'biz', key: 'invalidArgument', retryable: false },
   INSTALL_FAILED: { category: 'minecraft', key: 'unavailable', retryable: true },
