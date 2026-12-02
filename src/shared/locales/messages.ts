@@ -366,6 +366,8 @@ export const MESSAGES = {
   javaTitle: 'Java 运行环境', javaChoose: '选择 Java', javaChoosing: '正在选择并检查…', javaExecutableLabel: 'Java 可执行文件',
   javaConfigured: 'Java 已登记，启动时将检查并选择兼容版本。', javaNotConfigured: '尚未登记 Java，启动游戏时将自动准备。',
   accountsTitle: '离线账户', accountNickname: '显示昵称', accountGameName: '游戏名', accountCreate: '创建档案', accountCreating: '正在保存…',
+  accountGameNameHint: '请输入 3–16 位英文字母、数字或下划线，例如 Player_1。',
+  accountGameNameInvalid: '游戏名格式无效，请按示例修改。',
   accountSelect: '选择离线账户', accountEmpty: '还没有离线档案', offlineNotice: '离线账户仅用于离线游戏，不代表正版登录。',
   launchFailed: '游戏未能正常启动，请检查 Java 和实例文件。', javaIncompatible: '所选 Java 与此版本不匹配，请选择该版本需要的 64 位 Java。',
   settingsDraftConflict: '这组设置已在其他位置修改。请重新载入，或确认保留本次编辑后再保存。',
