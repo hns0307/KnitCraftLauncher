@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { UUID_PATTERN } from '../shared/contracts/handshake.js';
 import type { AccountSummary, SettingsSummary } from '../shared/contracts/profiles.js';
 import type { OnlineAccountSummary } from '../shared/contracts/online-accounts.js';
 
@@ -15,7 +16,8 @@ interface LauncherState {
   page: Page; setPage(page: Page): void; rootId: string | undefined; setRoot(rootId: string | undefined): void;
   roots: RootSummary[]; rootError: MessageKey | undefined; refreshRoots(): Promise<void>;
   identityProviders: { microsoft: boolean; yggdrasil: boolean } | undefined;
-  profileError: MessageKey | undefined; accounts: LauncherAccount[]; accountId: string | undefined; selectAccount(id: string | undefined): void;
+  profileError: MessageKey | undefined; accounts: LauncherAccount[]; accountId: string | undefined;
+  preferredAccountId: string | undefined; selectAccount(id: string | undefined): void;
   instances: InstanceSummary[]; instanceId: string | undefined; selectInstance(id: string): void;
   instanceLoaders: Record<string, InstanceLoaderIdentity>;
   tasks: TaskSnapshot[]; settings: SettingsSummary | undefined; error: MessageKey | undefined;
@@ -27,17 +29,35 @@ interface LauncherState {
 let generation = 0;
 let profileGeneration = 0;
 let rootGeneration = 0;
-const selectedInstances = new Map<string, string>();
+const preferredInstances = new Map<string, string>();
 const pendingTaskReads = new Set<string>();
 let current: { rootId: string; session: TaskQuerySession; busy: boolean; generation: number } | undefined;
-/** Shared renderer projections survive navigation. IO remains behind the narrow preload bridge. */
+
+const ACCOUNT_SELECTION = 'knitcraft.launch.v1.account';
+const instanceSelection = (rootId: string): string => `knitcraft.launch.v1.instance:${rootId}`;
+
+// These profile-local preferences contain only IDs. Readiness always comes from the live lists.
+function readSelection(key: string): string | undefined {
+  try {
+    const id = window.localStorage.getItem(key);
+    return id && UUID_PATTERN.test(id) ? id : undefined;
+  } catch { return undefined; }
+}
+function saveSelection(key: string, id: string | undefined): void {
+  try {
+    if (id) window.localStorage.setItem(key, id);
+    else window.localStorage.removeItem(key);
+  } catch { /* The current session can still use the selection when storage is unavailable. */ }
+}
+
+/** Shared renderer projections survive navigation. The preload bridge supplies the live records. */
 export const useLauncher = create<LauncherState>((set, get) => ({
   page: 'home', setPage: page => { set({ page }); }, rootId: undefined,
   setRoot: rootId => { if (rootId !== get().rootId) {
-    const prior = get();
-    if (prior.rootId && prior.instanceId) selectedInstances.set(prior.rootId, prior.instanceId);
+    const instanceId = rootId ? preferredInstances.get(rootId) ?? readSelection(instanceSelection(rootId)) : undefined;
+    if (rootId && instanceId) preferredInstances.set(rootId, instanceId);
     generation++; current = undefined;
-    set({ rootId, instances: [], instanceLoaders: {}, instanceId: rootId ? selectedInstances.get(rootId) : undefined, tasks: [], tasksComplete: false, instancesComplete: false,
+    set({ rootId, instances: [], instanceLoaders: {}, instanceId, tasks: [], tasksComplete: false, instancesComplete: false,
       historyComplete: false, historyRestarted: false, historyBrowsing: false, gameListBusy: false, gameListError: undefined, taskQueryErrors: {} });
   } },
   roots: [], rootError: undefined,
@@ -52,8 +72,21 @@ export const useLauncher = create<LauncherState>((set, get) => ({
       get().setRoot(available.find(item => item.rootId === get().rootId)?.rootId ?? available[0]?.rootId);
     } catch { if (revision === rootGeneration) set({ rootError: 'rootsUnavailable' }); }
   },
-  identityProviders: undefined, profileError: undefined, accounts: [], accountId: undefined, selectAccount: accountId => { set({ accountId }); },
-  instances: [], instanceLoaders: {}, instanceId: undefined, selectInstance: instanceId => { set({ instanceId }); }, tasks: [], settings: undefined, error: undefined,
+  identityProviders: undefined, profileError: undefined, accounts: [], accountId: undefined, preferredAccountId: undefined,
+  selectAccount: accountId => {
+    saveSelection(ACCOUNT_SELECTION, accountId);
+    set({ accountId, preferredAccountId: accountId });
+  },
+  instances: [], instanceLoaders: {}, instanceId: undefined,
+  selectInstance: instanceId => {
+    const { rootId } = get();
+    if (rootId) {
+      preferredInstances.set(rootId, instanceId);
+      saveSelection(instanceSelection(rootId), instanceId);
+    }
+    set({ instanceId });
+  },
+  tasks: [], settings: undefined, error: undefined,
   tasksComplete: false, instancesComplete: false, historyComplete: false, historyRestarted: false, historyBrowsing: false, gameListBusy: false, gameListError: undefined, taskQueryErrors: {},
   refreshProfiles: async (onlineAvailable = true) => {
     const bridge = window.oucl;
@@ -71,9 +104,11 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     const previous = prior.accounts.find(item => item.accountId === prior.accountId);
     if (previous && previous.kind !== 'offline' && identityProviders?.[previous.kind] === false
       && !accounts.some(item => item.accountId === previous.accountId)) accounts.push({ ...previous, ready: false });
+    const preferredAccountId = prior.preferredAccountId ?? readSelection(ACCOUNT_SELECTION);
     const selected = accounts.find(item => item.accountId === prior.accountId);
+    const accountId = preferredAccountId ?? selected?.accountId ?? accounts.find(item => item.ready)?.accountId;
     const missingOnline = onlineAvailable && !!bridge.onlineAccounts && !onlineItems && (!identityProviders || identityProviders.microsoft || identityProviders.yggdrasil);
-    set({ accounts, accountId: selected?.accountId ?? accounts.find(item => item.ready)?.accountId,
+    set({ accounts, accountId, preferredAccountId,
       profileError: !result?.ok ? result?.error.messageKey ?? 'unavailable' : missingOnline ? 'onlineAccountUnavailable' : undefined });
   },
   refreshSettings: async () => { if (!window.oucl) return; const result = await window.oucl.getSettings(); if (result.ok) { if (result.data.revision >= (get().settings?.revision ?? 0)) set({ settings: result.data }); } else set({ error: result.error.messageKey }); },
@@ -105,9 +140,12 @@ export const useLauncher = create<LauncherState>((set, get) => ({
       const instances = [...instanceMap.values()];
       const tasks = new Map(get().tasks.map(item => [item.taskId.toLowerCase(), item]));
       for (const item of view.tasks) if (item.revision >= (tasks.get(item.taskId.toLowerCase())?.revision ?? 0)) tasks.set(item.taskId.toLowerCase(), item);
-      set({ ...view, tasks: [...tasks.values()], instances, instanceId: get().instanceId && (!view.instancesComplete || instances.some(item => item.instanceId === get().instanceId)) ? get().instanceId
-        : instances.find(item => item.state === 'ready')?.instanceId ?? instances[0]?.instanceId,
-      error: get().error, gameListError: view.error ? 'unavailable' : undefined });
+      const previous = get().instanceId;
+      const keepSelection = !view.instancesComplete || instanceMap.has(previous ?? '');
+      const instanceId = preferredInstances.get(selected.rootId) ?? (keepSelection ? previous : undefined)
+        ?? instances.find(item => item.state === 'ready')?.instanceId ?? instances[0]?.instanceId;
+      set({ ...view, tasks: [...tasks.values()], instances, instanceId,
+        error: get().error, gameListError: view.error ? 'unavailable' : undefined });
     } catch { if (valid()) set({ gameListError: 'unavailable' }); }
     finally { selected.busy = false; if (valid()) set({ gameListBusy: false }); }
   },
@@ -128,3 +166,9 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     finally { pendingTaskReads.delete(pendingKey); }
   },
 }));
+
+/** Opens the Minecraft catalog from an install shortcut. */
+export function openMinecraftDownloads(): void {
+  window.dispatchEvent(new Event('oucl:vanilla-downloads'));
+  useLauncher.getState().setPage('downloads');
+}

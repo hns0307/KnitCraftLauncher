@@ -26,7 +26,7 @@
 
 2026-12-02 G2 维护增量。已修复网站中心的系统浏览器打开和收藏地址。类型检查、Lint、构建和 5 项定向测试通过。Electron 45 本地夹具验证了完整地址传递、不同筛选分别收藏和重启后定位，覆盖旧收藏兼容。Linux 全量测试复跑和 `main` 的失败用例完全一致，均为 100 项。通过拉取请求交付，Windows 验收见 PR CI。 [#40](https://github.com/hns0307/OUCL/issues/40)
 
-2026-12-02 G2 维护增量。实例概览直接进入独立任务页，焦点移至任务标题。标准版 Electron 45 渲染夹具在默认窗口和 720 × 520 窗口验证鼠标、键盘、任务列表和空状态。离线冒烟加入任务列表可见性与焦点检查。 [KnitCraftLauncher #5](https://github.com/hns0307/KnitCraftLauncher/issues/5)
+2026-12-02 G2 维护。首页和侧栏的“安装游戏”均进入 Minecraft 版本列表。标准版 Electron 45 离线夹具验证两个入口从四个资源标签返回首页后的落点，以及所选版本、实例名称和隔离选项的保留。 [KnitCraftLauncher #4](https://github.com/hns0307/KnitCraftLauncher/issues/4)
 
 2026-12-01 G2 维护增量。下载页在安装任务失败或取消后允许按原配置重试，原任务保留在任务中心。`node scripts/install-retry-ui.mjs` 已在隔离 Electron 45 界面验证表单保留、请求身份和历史记录。 [#39](https://github.com/hns0307/OUCL/issues/39)
 
@@ -786,3 +786,11 @@ N5/N6 真实接入维持搁置。当前无其他已批准且未完成的独立�
 用户明确要求实施已呈交计划。以本地 main 的 OUCL 0.4.0 提交 7e27469e 为基线，在独立检出按领域并行实施 Skin Center、Web Extensions、Microsoft Authentication 和 Multiplayer Connect。主协调统一账号、启动、浏览器/下载、联机生命周期和 UI 接入。真实外部验证条件与使用方式见[四系统说明](../../docs/FEATURE_CENTERS.md)。
 
 2026-11-21 交付 OUCL 0.5.0 本地 Windows EXE，四系统接口见[IPC 说明](../../docs/contracts/FEATURE_CENTERS_IPC.md)，构建摘要见[打包记录](../../docs/validation/BOOTSTRAP-0.5.0/package.json)。
+
+## 2026-12-02 · KnitCraftLauncher 首页启动选择恢复
+
+离线 Electron 45 回归验证通过。覆盖两个离线档案、同一游戏目录下的两个实例夹具、完整退出重开、列表换序、原选择不可用时阻止启动及重选后恢复启动。Windows 验证见 PR 的工程检查。[Issue #2](https://github.com/hns0307/KnitCraftLauncher/issues/2) · [PR #14](https://github.com/hns0307/KnitCraftLauncher/pull/14)
+
+## 2026-12-02 · KnitCraftLauncher 实例概览的任务中心入口
+
+实例概览直接进入独立任务页，焦点移至任务标题。标准版 Electron 45 渲染夹具在 1180 × 820 和 720 × 520 窗口验证鼠标、键盘、任务列表与空状态。离线冒烟覆盖首条任务的可见性与标题焦点。 [Issue #5](https://github.com/hns0307/KnitCraftLauncher/issues/5) · [PR #18](https://github.com/hns0307/KnitCraftLauncher/pull/18)

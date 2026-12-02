@@ -583,6 +583,10 @@
 
 用户要求完成 Issue #40，并补充“完成后提交pr”。本次 G2 维护授权覆盖系统浏览器打开地址、普通筛选和锚点收藏的修复、回归验证及拉取请求提交。 [#40](https://github.com/hns0307/OUCL/issues/40)
 
+## 2026-12-02 修复安装游戏入口
+
+用户要求“完成Issue4,提交PR并合并”。本次 G2 维护覆盖首页和侧栏的安装入口、安装表单保留、回归验证及 PR 合并。 [KnitCraftLauncher #4](https://github.com/hns0307/KnitCraftLauncher/issues/4)
+
 
 ## 2026-12-02 清理已登记的问题和拉取请求
 
@@ -592,3 +596,7 @@
 ## 2026-12-02 启动器主仓库迁移
 
 用户指定主启动器和仓库名为 KnitCraftLauncher，要求迁移现有启动器、将 OUCL 仓库收为社团插件并同步 Issue 和 PR 历史。主版沿用现有随包插件宿主与通用能力，OUCL 校园版以子模块固定社团插件修订并追加发行版清单。两版沿用现有 IPC 和持久化数据契约。原 OUCL 公开 Issue 和 PR 以带原链接的快照存档。
+
+## 2026-12-02 · KnitCraftLauncher 首页启动选择恢复
+
+用户要求「完成Issue2,提交PR并合并」。G2 授权覆盖重开后恢复账号和实例、原选择不可用时提示重选、回归验证及 PR 合并。渲染层在当前启动器配置中保存明确选定的账号 ID，并按游戏目录 ID 保存实例选择。[Issue #2](https://github.com/hns0307/KnitCraftLauncher/issues/2)
