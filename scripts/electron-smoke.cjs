@@ -234,48 +234,65 @@ async function taskResult(window, taskId) {
   throw new Error('Task did not settle: ' + taskId);
 }
 
-async function verifyTaskCenterNavigation(window, instanceId) {
-  const run = script => window.webContents.executeJavaScript(script);
-  const instance = JSON.stringify(`.instance-item[data-instance-id="${instanceId}"]`);
-  const open = `document.querySelector(${JSON.stringify(`[data-instance-overview="${instanceId}"] .section-heading button`)})`;
-  const defaultSize = window.getSize();
-  window.webContents.focus();
-  try {
-    for (const [width, height] of [defaultSize, [720, 520]]) {
-      window.setSize(width, height);
-      await until(window, `window.outerWidth === ${width} && window.outerHeight === ${height}`);
-      for (const input of ['mouse', 'keyboard']) {
-        await run(`document.querySelector(${instance}).click()`);
-        await until(window, `${open}?.getClientRects().length`);
-        if (input === 'mouse') {
-          const point = await run(`(() => {
-            const button = ${open};
-            button.scrollIntoView({ block: 'center' });
-            const { x, y, width, height } = button.getBoundingClientRect();
-            return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
-          })()`);
-          window.webContents.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 });
-          window.webContents.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 });
-        } else {
-          await run(`${open}.focus()`);
-          window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
-          window.webContents.sendInputEvent({ type: 'char', keyCode: 'Enter' });
-          window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
-        }
-        await until(window, `document.activeElement?.matches('[data-task-center] h2')
-          && document.activeElement.textContent === document.querySelector('main h1')?.textContent`);
-        const visible = await run(`(() => {
-          const row = document.querySelector('[data-task-center] .install-task');
-          if (!row) return false;
-          const { x, y, width } = row.getBoundingClientRect();
-          return row.contains(document.elementFromPoint(x + width / 2, y + 2));
-        })()`);
-        assert.ok(visible, `First task row visible at ${width}x${height} after ${input} navigation`);
+async function verifyHomeLaunch(window, instance, accountId) {
+  const contents = window.webContents;
+  const run = script => contents.executeJavaScript(script);
+  const controls = { launch: '.launch-controls > .primary', account: '.account-chooser select', settings: '.version-settings-toggle' };
+  const launchButton = `document.querySelector(${JSON.stringify(controls.launch)})`;
+  const settingsButton = `document.querySelector(${JSON.stringify(controls.settings)})`;
+  const homeTab = "document.querySelector('.top-nav [data-page=home]')";
+  await run(`${homeTab}.click(); document.dispatchEvent(new Event('visibilitychange'))`);
+  await until(window, `${launchButton} && !${launchButton}.disabled && ${settingsButton}`);
+  assert.equal(await run("document.querySelector('.selected-instance h3').textContent"), instance.displayName);
+  assert.equal(await run(`document.querySelector(${JSON.stringify(controls.account)}).value`), accountId);
+
+  window.focus();
+  contents.focus();
+  async function press(keyCode) {
+    contents.sendInputEvent({ type: 'keyDown', keyCode });
+    if (keyCode === 'Enter') contents.sendInputEvent({ type: 'char', keyCode });
+    contents.sendInputEvent({ type: 'keyUp', keyCode });
+    await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  }
+
+  for (const [width, height] of [[1180, 820], [720, 520]]) {
+    const narrow = width === 720;
+    window.setSize(width, height);
+    await until(window, `matchMedia('(max-width: 740px)').matches === ${narrow}`);
+    await run('scrollTo(0, 0)');
+    if (narrow) {
+      assert.equal(await run(`(() => {
+        const headerBottom = document.querySelector('.topbar').getBoundingClientRect().bottom;
+        return ['.launch-instance strong', '.player-name h2', ${JSON.stringify(controls.launch)}].every(selector => {
+          const box = document.querySelector(selector)?.getBoundingClientRect();
+          return box && box.height > 0 && box.top >= headerBottom && box.bottom <= innerHeight;
+        });
+      })()`), true, 'The selected instance, account and launch button are on the first screen');
+      assert.equal(await run("document.querySelector('.launch-instance strong').textContent"), instance.displayName);
+    }
+    await run(`${homeTab}.focus({ preventScroll: true })`);
+    const visited = new Set();
+    for (let step = 0; step < 30 && visited.size < 3; step++) {
+      await press('Tab');
+      const control = await run(`Object.entries(${JSON.stringify(controls)}).find(([, selector]) => document.activeElement.matches(selector))?.[0]`);
+      if (control) visited.add(control);
+      if (control === 'settings') {
+        await press('Enter');
+        await until(window, `${settingsButton}.getAttribute('aria-expanded') === 'true'`);
+        await press('Enter');
+        await until(window, `${settingsButton}.getAttribute('aria-expanded') === 'false'`);
       }
     }
-  } finally {
-    window.setSize(...defaultSize);
+    assert.equal(visited.size, 3, `Tab reaches the home controls at ${width} × ${height}`);
+    if (narrow) assert.deepEqual([...visited], ['launch', 'account', 'settings']);
   }
+
+  await run(`${launchButton}.focus()`);
+  await press('Enter');
+  const launchTask = "(await window.oucl.listTasks({ limit: 20 })).data?.items.find(item => item.kind === 'launch')";
+  await until(window, launchTask);
+  console.log('SMOKE_STANDARD_HOME_LAYOUT_AND_KEYBOARD_PASS');
+  return run(`(async () => (${launchTask}).taskId)()`);
 }
 
 async function verifyVanilla(window) {
@@ -300,11 +317,16 @@ async function verifyVanilla(window) {
   const instance = listed.data.items.find(item => item.instanceId === instanceId);
   assert.equal(instance.state, 'ready');
   minecraft.blockNetwork();
-  const launch = await run(`window.oucl.launchGame(crypto.randomUUID(), ${JSON.stringify({
-    instanceId, accountId, expectedRevision: instance.revision,
-  })})`);
-  assert.ok(launch.ok, JSON.stringify(launch));
-  const { sessionId } = (await taskResult(window, launch.data.taskId)).result;
+  let launchTaskId;
+  if (edition.id === 'standard') launchTaskId = await verifyHomeLaunch(window, instance, accountId);
+  else {
+    const launch = await run(`window.oucl.launchGame(crypto.randomUUID(), ${JSON.stringify({
+      instanceId, accountId, expectedRevision: instance.revision,
+    })})`);
+    assert.ok(launch.ok, JSON.stringify(launch));
+    launchTaskId = launch.data.taskId;
+  }
+  const { sessionId } = (await taskResult(window, launchTaskId)).result;
   const running = await run(`window.oucl.getSession(${JSON.stringify(sessionId)})`);
   assert.equal(running.data.state, 'running');
   const stop = await run(`window.oucl.stopGame(crypto.randomUUID(), ${JSON.stringify({ sessionId, mode: 'force', confirmed: true })})`);
@@ -327,7 +349,7 @@ async function verifyVanilla(window) {
     await run("document.querySelector('[data-plugin-recovery]').click()");
     await until(window, "!document.querySelector('.campus-topbar') && " + task);
   }
-  await verifyTaskCenterNavigation(window, instanceId);
+  await require('./smoke-task-center.cjs')(window, instanceId, until);
   assert.equal(minecraft.deniedRequests(), 0);
   await writeFile(path.join(process.env.OUCL_SMOKE_PROFILE, 'smoke-game.json'), JSON.stringify({
     rootId: root.rootId, instanceId, accountId, taskId: install.data.taskId, sessionId,
