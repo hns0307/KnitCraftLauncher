@@ -4,7 +4,9 @@
 
 ## 发行版与构建
 
-默认构建校园版。设置环境变量 `OUCL_EDITION=minimal` 可构建最小启动器。两套发行版的随包、首次启用与必需能力声明见 [editions.json](../../src/plugins/editions.json)。Microsoft 还需应用配置中的公共客户端 ID，联机服务限 Windows x64，社团分发执行需要有效的受信配置和已登记的游戏目录。Windows 上执行 `pnpm package:exe` 生成对应的 EXE，最小版默认使用 `-minimal` 文件名后缀。
+默认构建 KnitCraftLauncher 主版。`OUCL_EDITION=minimal` 选择仅含基础启动能力的精简版。`OUCL_EDITION=campus` 选择 OUCL 社团版，需要先运行 `git submodule update --init .oucl-plugins`。主版和精简版的清单见 [editions.json](../../src/plugins/editions.json)。校园版在主版清单上追加 OUCL 仓库声明的随包插件和首次启用项。Microsoft 登录、联机和社团分发的实际可用性取决于各自的配置与平台条件。
+
+Windows 上执行 `pnpm package:exe` 生成相应的 EXE。精简版的文件名有 `-minimal` 后缀。OUCL 继续通过原先的便携配置目录读取旧数据。
 
 使用现有 TypeScript、esbuild 和 Vite。每个第一方插件有同名目录和 `manifest.ts`，按用途提供 `main.ts`、`preload.ts` 或 `renderer.tsx`。构建发现这些入口，按发行版生成进程各自的装配表。preload 类型从工厂推导。请求和事件通道按清单限定。新增随包插件时填写版本、依赖、能力和入口，并选择发行版。插件契约不依赖 Cordis。第三方插件的安装、签名分发和沙箱属于后续设计。
 

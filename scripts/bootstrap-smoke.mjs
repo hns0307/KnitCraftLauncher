@@ -3,15 +3,18 @@ import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, writeFile, lstat, cp, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import { builtProduct } from './edition.mjs';
+
+const product = await builtProduct(path.resolve(process.env.OUCL_BUILD_ROOT ?? 'dist'));
 const meta = JSON.parse(await readFile('package.json', 'utf8'));
 const evidence = path.resolve(process.env.OUCL_VALIDATION_DIR ?? `docs/validation/BOOTSTRAP-${meta.version}`); await mkdir(evidence, { recursive: true });
 const profile = await mkdtemp(path.resolve('.test-build/bootstrap-profile-'));
 const testHarness = process.env.OUCL_COLD_START_HARNESS;
-let executable = process.env.OUCL_EXE_TEST_PATH ?? path.resolve(`release/OUCL-${meta.version}.exe`);
+let executable = process.env.OUCL_EXE_TEST_PATH ?? path.resolve(`release/${product.name}-${meta.version}${product.edition === 'minimal' ? '-minimal' : ''}.exe`);
 if (process.env.OUCL_BOOTSTRAP_COPY === '1') {
-  const portable = path.join(profile, '便携 启动'); await mkdir(portable); const copy = path.join(portable, 'OUCL.exe'); await cp(executable, copy); executable = copy;
+  const portable = path.join(profile, '便携 启动'); await mkdir(portable); const copy = path.join(portable, `${product.name}.exe`); await cp(executable, copy); executable = copy;
 }
-const runtimeRoot = path.join(path.dirname(executable), 'OUCL.runtime');
+const runtimeRoot = path.join(path.dirname(executable), product.runtimeDirectory);
 const runtimeBefore = await readdir(runtimeRoot).catch(error => { if (error.code !== 'ENOENT') throw error; return []; });
 const child = spawn(testHarness ?? executable, [...(testHarness ? [path.join(profile, 'isolated-desktop-cache')] : []), '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--disable-gpu'], { cwd: process.cwd(), windowsHide: false, stdio: 'ignore' });
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms)); const started = Date.now();

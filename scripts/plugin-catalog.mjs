@@ -5,14 +5,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = path.join(root, 'src/plugins');
+const clubRoot = path.join(root, '.oucl-plugins');
 const requestPrefix = 'oucl:plugins/';
 const virtualPrefix = '\0' + requestPrefix;
 const phases = ['main', 'preload', 'renderer'];
 
-async function readCatalog() {
-  const entries = await readdir(directory, { withFileTypes: true });
-  const plugins = (await Promise.all(entries.filter(entry => entry.isDirectory() && entry.name !== 'generated').map(async entry => {
-    const folder = path.join(directory, entry.name);
+async function readPlugins(pluginRoot) {
+  const entries = await readdir(pluginRoot, { withFileTypes: true });
+  return (await Promise.all(entries.filter(entry => entry.isDirectory() && entry.name !== 'generated').map(async entry => {
+    const folder = path.join(pluginRoot, entry.name);
     const files = await readdir(folder);
     if (!files.includes('manifest.ts')) return undefined;
     const bundled = await build({ entryPoints: [path.join(folder, 'manifest.ts')], bundle: true, write: false, format: 'esm',
@@ -29,18 +30,49 @@ async function readCatalog() {
       || (manifest.channels?.length && !filesByPhase.preload) || (filesByPhase.preload && !manifest.channels?.length)) {
       throw new Error('Invalid bundled plugin: ' + entry.name);
     }
-    return { folder: entry.name, manifest, files: filesByPhase };
-  }))).filter(Boolean).sort((a, b) => a.manifest.id.localeCompare(b.manifest.id, 'en'));
+    return { directory: folder, manifest, files: filesByPhase };
+  }))).filter(Boolean);
+}
+
+async function readClubEdition() {
+  let text;
+  try { text = await readFile(path.join(clubRoot, 'edition.json'), 'utf8'); }
+  catch (error) { if (error.code === 'ENOENT') return undefined; throw error; }
+  const edition = JSON.parse(text);
+  if (edition.sdkVersion !== 1 || !Array.isArray(edition.bundled) || !Array.isArray(edition.enabledByDefault)) {
+    throw new Error('Unsupported OUCL plugin edition manifest');
+  }
+  return edition;
+}
+
+async function readCatalog() {
+  const clubEdition = await readClubEdition();
+  const builtins = await readPlugins(directory);
+  const clubPlugins = clubEdition ? await readPlugins(path.join(clubRoot, 'plugins')) : [];
+  const plugins = [...builtins, ...clubPlugins].sort((a, b) => a.manifest.id.localeCompare(b.manifest.id, 'en'));
 
   const duplicate = field => {
     const values = plugins.flatMap(plugin => plugin.manifest[field] ?? []);
     return new Set(values).size !== values.length;
   };
-  if (duplicate('channels') || duplicate('events') || duplicate('services') || duplicate('tasks')
+  if (new Set(plugins.map(plugin => plugin.manifest.id)).size !== plugins.length
+    || duplicate('channels') || duplicate('events') || duplicate('services') || duplicate('tasks')
     || plugins.some(plugin => plugin.manifest.channels?.some(channel => channel.startsWith('app:')))) {
     throw new Error('Duplicate or reserved plugin registration');
   }
   const profiles = JSON.parse(await readFile(path.join(directory, 'editions.json'), 'utf8'));
+  if (clubEdition) {
+    const clubIds = new Set(clubPlugins.map(plugin => plugin.manifest.id));
+    if (clubEdition.bundled.some(id => !clubIds.has(id)) || clubEdition.enabledByDefault.some(id => !clubIds.has(id))) {
+      throw new Error('OUCL edition can add only plugins supplied by its repository');
+    }
+    profiles.campus = {
+      ...profiles.standard,
+      id: 'campus',
+      bundled: [...profiles.standard.bundled, ...clubEdition.bundled],
+      enabledByDefault: [...profiles.standard.enabledByDefault, ...clubEdition.enabledByDefault],
+    };
+  }
   const byId = new Map(plugins.map(plugin => [plugin.manifest.id, plugin.manifest]));
   for (const [id, profile] of Object.entries(profiles)) {
     const bundled = new Set(profile.bundled);
@@ -69,7 +101,7 @@ export async function generatePluginTypes() {
   const generated = path.join(directory, 'generated');
   await mkdir(generated, { recursive: true });
   const interfaces = plugins.filter(item => item.files.preload).map(item => {
-    const source = '../' + item.folder + '/' + item.files.preload.replace(/\.tsx?$/, '.js');
+    const source = path.relative(generated, path.join(item.directory, item.files.preload)).split(path.sep).join('/').replace(/\.tsx?$/, '.js');
     return `ReturnType<typeof import(${JSON.stringify(source)}).default>`;
   });
   const capabilities = [...new Set(plugins.flatMap(item => item.manifest.capabilities ?? []))].sort();
@@ -84,7 +116,8 @@ export async function generatePluginTypes() {
 export async function editionCatalog(editionId) {
   const { plugins, profiles } = await getCatalog();
   const selected = Object.hasOwn(profiles, editionId) ? profiles[editionId] : undefined;
-  if (!selected) throw new Error('Unknown OUCL edition: ' + editionId);
+  if (!selected && editionId === 'campus') throw new Error('Initialize .oucl-plugins before building the OUCL campus edition');
+  if (!selected) throw new Error('Unknown launcher edition: ' + editionId);
   return { edition: selected, records: plugins.filter(plugin => selected.bundled.includes(plugin.manifest.id)) };
 }
 
@@ -95,7 +128,7 @@ async function registry(phase, editionId) {
     const file = item.files[phase];
     if (phase !== 'main' && !file) return [];
     if (file) {
-      const entry = path.join(directory, item.folder, file).split(path.sep).join('/');
+      const entry = path.join(item.directory, file).split(path.sep).join('/');
       imports.push(`import entry${index} from ${JSON.stringify(entry)};`);
     }
     return ['{ manifest: ' + JSON.stringify(item.manifest) + (file ? ', entry: entry' + index : '') + ' }'];
@@ -105,7 +138,7 @@ async function registry(phase, editionId) {
     + ';\nexport default [' + definitions.join(',\n') + '];\n';
 }
 
-export function esbuildPluginCatalog(edition = 'campus') {
+export function esbuildPluginCatalog(edition = 'standard') {
   return {
     name: 'oucl-plugin-catalog',
     setup(builder) {
@@ -117,7 +150,7 @@ export function esbuildPluginCatalog(edition = 'campus') {
   };
 }
 
-export function vitePluginCatalog(edition = 'campus') {
+export function vitePluginCatalog(edition = 'standard') {
   return {
     name: 'oucl-plugin-catalog',
     resolveId(id) { if (id === requestPrefix + 'renderer') return virtualPrefix + 'renderer'; },

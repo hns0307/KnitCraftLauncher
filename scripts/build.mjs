@@ -1,18 +1,19 @@
 import { build as bundle } from 'esbuild';
 import { build as render } from 'vite';
 import path from 'node:path';
-import { rm } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { editionCatalog, esbuildPluginCatalog, generatePluginTypes, vitePluginCatalog } from './plugin-catalog.mjs';
+import { selectedEdition as edition } from './edition.mjs';
 
-const edition = process.env.OUCL_EDITION ?? 'campus';
 await generatePluginTypes();
 const { edition: profile } = await editionCatalog(edition);
 const includes = name => profile.bundled.includes('oucl.' + name);
 
 const output = path.resolve(process.env.OUCL_BUILD_ROOT ?? 'dist');
-await render({ plugins: [vitePluginCatalog(edition)], build: { outDir: path.join(output, 'renderer') } });
-await bundle({ entryPoints: ['src/main/index.ts'], bundle: true, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'], plugins: [esbuildPluginCatalog(edition)], outfile: path.join(output, 'main/index.cjs'), logLevel: 'info' });
+const define = { __KCL_EDITION__: JSON.stringify(edition) };
+await render({ define, plugins: [vitePluginCatalog(edition)], build: { outDir: path.join(output, 'renderer') } });
+await bundle({ define, entryPoints: ['src/main/index.ts'], bundle: true, platform: 'node', format: 'cjs', target: 'node24', external: ['electron'], plugins: [esbuildPluginCatalog(edition)], outfile: path.join(output, 'main/index.cjs'), logLevel: 'info' });
 await bundle({ entryPoints: ['src/ipc/preload.ts'], bundle: true, platform: 'node', format: 'cjs', target: 'es2023', external: ['electron'], plugins: [esbuildPluginCatalog(edition)], outfile: path.join(output, 'preload/index.cjs'), logLevel: 'info' });
 await bundle({ entryPoints: ['src/services/workers/entry.ts'], bundle: true, platform: 'node', format: 'cjs', target: 'node24', outfile: path.join(output, 'workers/entry.cjs'), logLevel: 'info' });
 for (const [plugin, source, target] of [
@@ -40,3 +41,4 @@ if (process.platform === 'win32' && process.arch === 'x64' && includes('multipla
   if (room.error || room.status !== 0) throw new Error('MULTIPLAYER_HELPER_BUILD_FAILED');
 }
 if (!includes('multiplayer')) await rm(path.join(output, 'main/oucl-room-process.exe'), { force: true });
+await writeFile(path.join(output, 'edition'), `${edition}\n`);

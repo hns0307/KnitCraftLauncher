@@ -1,11 +1,11 @@
-# OUCL
+# KnitCraftLauncher
 
-OUCL 是面向高校社团的 Minecraft Java 版桌面启动器，提供游戏下载、安装、启动和隔离实例管理。
+KnitCraftLauncher 是 Minecraft Java 版桌面启动器，提供游戏下载、安装、启动和隔离实例管理。OUCL 社团版在主版的能力上增加社团插件。
 
 ## 下载与首次启动
 
-1. 下载 Windows x64 便携版（如 `OUCL-0.5.0.exe`），放到有写入权限的目录后双击。EXE 未签名，发行页提供 SHA-256 供核对。 [下载最新版](https://github.com/hns0307/OUCL/releases/latest)
-2. 首次启动时保持联网，OUCL 会下载并校验 Electron 运行时。EXE 同级的 `OUCL.runtime/` 存放运行文件，`OUCL.games/` 是默认游戏目录。可在 **设置** 中查看当前游戏存放位置。
+1. Windows x64 便携版可按下方步骤构建，生成的 `KnitCraftLauncher-<版本>.exe` 放到有写入权限的目录后双击。
+2. 首次启动时保持联网，启动器会下载并校验 Electron 运行时。EXE 同级的 `KnitCraftLauncher.runtime/` 存放运行文件，`KnitCraftLauncher.games/` 是默认游戏目录。可在 **设置** 中查看当前游戏存放位置。
 3. 打开 **下载 → Minecraft**，选择游戏版本，在 **安装确认** 中设置实例名称并点击 **确认安装**。在下载页的 **任务记录** 查看进度。
 4. 回到 **首页**，新建或选择离线档案，选中已安装的实例并点击 **启动游戏**。缺少兼容的 Java 时，OUCL 会按需下载。离线档案适用于单机和允许离线模式的服务器。
 
@@ -23,8 +23,8 @@ OUCL 是面向高校社团的 Minecraft Java 版桌面启动器，提供游戏�
 在 Windows x64 上准备 Git 和 Node.js（`>=24.21.0 <25`）。以下 PowerShell 命令按项目声明安装固定版本的 pnpm、项目依赖和 Electron。 [版本要求](package.json)
 
 ```powershell
-git clone https://github.com/hns0307/OUCL.git
-Set-Location OUCL
+git clone https://github.com/hns0307/KnitCraftLauncher.git
+Set-Location KnitCraftLauncher
 npm install --global (node -p "require('./package.json').packageManager")
 pnpm install --frozen-lockfile
 pnpm exec install-electron
@@ -32,10 +32,26 @@ pnpm build
 pnpm start
 ```
 
-`pnpm check` 依次执行类型检查、Lint、测试和构建。在配有 Windows PowerShell 和 .NET Framework C# 编译器的 Windows x64 上，运行 `pnpm package:exe` 可生成 `release/OUCL-<版本>.exe`。
+`pnpm check` 依次执行类型检查、Lint、测试和构建。在配有 Windows PowerShell 和 .NET Framework C# 编译器的 Windows x64 上，运行 `pnpm package:exe` 可生成 `release/KnitCraftLauncher-<版本>.exe`。
+
+## 构建 OUCL 社团版
+
+主版已包含加载器、资源、账号、皮肤、网站和联机等通用插件。初始化 OUCL 子模块后，选择校园版即可追加论坛、社团首页与工作台、签名整合包分发。校园版与主版共用业务和存储契约。 [OUCL 插件仓库](https://github.com/hns0307/OUCL)
+
+```powershell
+git submodule update --init .oucl-plugins
+$env:OUCL_EDITION = 'campus'
+pnpm typecheck
+pnpm package:exe
+Remove-Item Env:OUCL_EDITION
+```
+
+`release/OUCL-<版本>.exe` 可在旧 OUCL 的目录里运行，继续使用 `OUCL.runtime/profile`、`OUCL.games` 和已登记的自选游戏根。主版的便携数据位于各自的同级目录。
 
 ## 贡献与问题反馈
 
 - 贡献前请查看当前任务安排和仓库规范。 [任务计划](OUCL-Codex/docs/TASK_PLAN.md) · [协作规则](AGENTS.md) · [决策记录](OUCL-Codex/docs/DECISIONS.md) · [开发流程](OUCL-Codex/docs/DEVELOPMENT.md)
 - 查阅仓库结构及验证记录。 [项目目录](docs/PROJECT_LAYOUT.md) · [工程契约](docs/contracts/) · [历史验收](docs/acceptance/README.md)
-- 反馈问题时请附上 OUCL 版本、Windows 版本和复现步骤。 [GitHub Issues](https://github.com/hns0307/OUCL/issues)
+- 反馈问题时请附上发行版名称、版本、Windows 版本和复现步骤。 [GitHub Issues](https://github.com/hns0307/KnitCraftLauncher/issues)
+
+- 原 OUCL 启动器的 Issue 与 PR 可按原编号查阅。 [历史记录](docs/github-history/README.md)

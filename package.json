@@ -1,8 +1,8 @@
 {
-  "name": "oucl",
+  "name": "knitcraftlauncher",
   "version": "0.5.0",
   "private": true,
-  "description": "OUCL vanilla Minecraft offline desktop launcher",
+  "description": "KnitCraftLauncher Minecraft Java desktop launcher",
   "type": "module",
   "main": "dist/main/index.cjs",
   "packageManager": "pnpm@12.3.4",

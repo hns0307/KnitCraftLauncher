@@ -7,7 +7,9 @@
 | src/core | 无IO核心逻辑 |
 | src/services | 文件、网络、下载、Java、游戏进程与后台服务 |
 | src/main、src/ipc | Electron装配、安全边界和IPC桥接 |
-| src/ui、src/shared | React界面、共享契约及文案 |
+| src/ui、src/shared | React 界面、共享契约及文案 |
+| src/plugins | 主版内置插件与发行版清单 |
+| .oucl-plugins | OUCL 社团插件子模块，校园版构建时初始化 |
 | tests | 单元、集成与独立组件夹具 |
 | scripts、bootstrap | 开发构建命令与Windows EXE引导器 |
 | docs/contracts | 当前工程契约 |

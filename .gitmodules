@@ -1,0 +1,3 @@
+[submodule "oucl-plugins"]
+	path = .oucl-plugins
+	url = https://github.com/hns0307/OUCL.git

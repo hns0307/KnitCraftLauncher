@@ -7,13 +7,26 @@ import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
+import { builtProduct } from './edition.mjs';
+import { editionCatalog, generatePluginTypes } from './plugin-catalog.mjs';
+import { bridgeMethods } from './smoke-bridge.mjs';
+
+const buildRoot = path.resolve(process.env.OUCL_BUILD_ROOT ?? 'dist');
+const product = await builtProduct(buildRoot);
 const metadata = JSON.parse(await readFile('package.json', 'utf8'));
-const evidence = path.resolve('docs/validation/UI-0.2.0'); await mkdir(evidence, { recursive: true });
-const directory = path.resolve('release', `OUCL-${metadata.version}-win32-x64`);
+await generatePluginTypes();
+const { edition, records } = await editionCatalog(product.edition);
+const expectedMethods = bridgeMethods(records).sort();
+const configured = records.filter(item => edition.enabledByDefault.includes(item.manifest.id)
+  && item.manifest.id !== 'oucl.microsoft');
+const expectedCapabilities = [...new Set(configured.flatMap(item => item.manifest.capabilities ?? []))].sort();
+const evidence = path.resolve(process.env.OUCL_VALIDATION_DIR ?? 'release/package-smoke'); await mkdir(evidence, { recursive: true });
+const directory = path.resolve('release', `${product.name}-${metadata.version}-win32-x64`);
 const profile = await mkdtemp(path.join(tmpdir(), 'oucl-package-smoke-'));
 const environment = { ...process.env };
 delete environment.ELECTRON_RUN_AS_NODE;
-const child = spawn(path.join(directory, 'OUCL.exe'), ['--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--disable-gpu'], {
+delete environment.OUCL_MICROSOFT_CLIENT_ID;
+const child = spawn(path.join(directory, `${product.name}.exe`), ['--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--disable-gpu'], {
   windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env: environment,
 });
 const ended = once(child, 'exit');
@@ -83,12 +96,12 @@ try {
   assert.equal(evaluated.exceptionDetails, undefined);
   const observed = evaluated.result.value;
   assert.ok(observed.connected && observed.noNode);
-  assert.equal(observed.title, 'OUCL');
-  assert.deepEqual([...observed.methods].sort(), ['cancelModPlan', 'catalog', 'checkMods', 'chooseDesktopIcon', 'chooseJava', 'chooseRoot', 'confirmModPlan', 'controlTask', 'createInstance', 'createLoaderInstance', 'createOfflineAccount', 'deleteForumDraft', 'downloadResource', 'getDesktop', 'getDownloadSettings', 'getModPlan', 'getSession', 'getSettings', 'getTask', 'handshake', 'launchGame', 'listAccounts', 'listInstances', 'listInstancesV2', 'listMods', 'listRoots', 'listSessions', 'listTasks', 'loaderVersions', 'modInstallState', 'modReport', 'openInstanceFolder', 'openResourceLibrary', 'planMod', 'resourceIcon', 'resourceLibrary', 'resourceVersions', 'saveForumDraft', 'searchResources', 'stopGame', 'subscribeTask', 'updateAppearance', 'updateDownloadSettings', 'updateSettings']);
+  assert.equal(observed.title, product.name);
+  assert.deepEqual([...observed.methods].sort(), expectedMethods);
   assert.equal(observed.handshake.ok, true);
-  assert.deepEqual(observed.handshake.data.capabilities, ['roots.v1', 'catalog.v1', 'instances.v1', 'instances.v2', 'instance-folders.v1', 'tasks.v1', 'downloads.v1', 'java.v1', 'accounts.v1', 'settings.v1', 'desktop.v1', 'game.v1', 'sessions.v1', 'resources.v1', 'loaders.v1', 'mods.v1']);
+  assert.deepEqual([...observed.handshake.data.capabilities].sort(), expectedCapabilities);
   assert.ok((await lstat(path.join(profile, 'metadata', 'tasks.sqlite'))).isFile(), 'METADATA_NOT_IN_TEMP_PROFILE');
-  const source = await readFile('dist/main/index.cjs');
+  const source = await readFile(path.join(buildRoot, 'main/index.cjs'));
   const packaged = await readFile(path.join(directory, 'resources/app/dist/main/index.cjs'));
   assert.deepEqual(source, packaged);
   await wait(500);

@@ -18,12 +18,12 @@ export default [
   { files: ['**/*.ts', '**/*.tsx'], rules: { '@typescript-eslint/no-explicit-any': 'error' } },
   { files: ['src/core/**/*.ts', 'src/shared/**/*.ts'], rules: { 'no-restricted-imports': ['error', { paths: pureRuntimePaths, patterns: [forbiddenNode, { group: ['**/services/**', '**/main/**', '**/ipc/**', '**/ui/**'], message: 'Keep dependency direction towards core/shared.' }] }] } },
   { files: ['src/ui/**/*.{ts,tsx}'], rules: { 'no-restricted-imports': ['error', { paths: rendererRuntimePaths, patterns: [{ group: ['node:*', 'electron/*', '**/main/**', '**/services/**', '**/ipc/**', '**/core/**'], message: 'Renderer may use only shared contracts and the limited preload API.' }] }] } },
-  { files: ['src/plugins/*/*.ts', 'src/plugins/*/*.tsx'], rules: { 'no-restricted-imports': ['error', { patterns: [pluginPeers] }] } },
-  { files: ['src/plugins/*/renderer.{ts,tsx}'], rules: { 'no-restricted-imports': ['error', {
+  { files: ['src/plugins/*/*.{ts,tsx}', '.oucl-plugins/plugins/*/*.{ts,tsx}'], rules: { 'no-restricted-imports': ['error', { patterns: [pluginPeers] }] } },
+  { files: ['src/plugins/*/renderer.{ts,tsx}', '.oucl-plugins/plugins/*/renderer.{ts,tsx}', '.oucl-plugins/plugins/forum/{ForumPage.tsx,forum-source.ts}'], rules: { 'no-restricted-imports': ['error', {
     paths: rendererRuntimePaths, patterns: [pluginPeers, { group: ['node:*', 'electron/*', '**/main/**', '**/services/**', '**/ipc/**', '**/core/**'],
       message: 'Renderer contributions use the public preload and shared contracts.' }],
   }] } },
-  { files: ['src/plugins/*/preload.ts'], rules: { 'no-restricted-imports': ['error', {
+  { files: ['src/plugins/*/preload.ts', '.oucl-plugins/plugins/*/preload.ts'], rules: { 'no-restricted-imports': ['error', {
     paths: rendererRuntimePaths, patterns: [pluginPeers, { group: ['node:*', 'electron/*', '**/main/**', '**/services/**', '**/ui/**'],
       message: 'A preload entry receives only its scoped IPC transport.' }],
   }] } },

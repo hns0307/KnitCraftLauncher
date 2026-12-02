@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import electron from 'electron';
-import ts from 'typescript';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { editionCatalog, generatePluginTypes } from './plugin-catalog.mjs';
+import { builtProduct } from './edition.mjs';
+import { bridgeMethods } from './smoke-bridge.mjs';
 
 const profile = await mkdtemp(path.join(tmpdir(), 'oucl-smoke-'));
 let games;
@@ -16,24 +17,16 @@ async function run(executable, args, env) {
 }
 try {
   await generatePluginTypes();
-  const { edition, records } = await editionCatalog(process.env.OUCL_EDITION ?? 'campus');
-  const entries = records.filter(record => record.files.preload)
-    .map(record => path.join('src/plugins', record.folder, record.files.preload));
-  const program = ts.createProgram(entries, { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.NodeNext });
-  const checker = program.getTypeChecker();
-  const methods = ['handshake', 'plugins', ...entries.flatMap(file => {
-    const source = program.getSourceFile(file);
-    const module = checker.getSymbolAtLocation(source);
-    const factory = checker.getExportsOfModule(module).find(symbol => symbol.name === 'default');
-    const [signature] = checker.getTypeOfSymbolAtLocation(factory, source).getCallSignatures();
-    return checker.getPropertiesOfType(signature.getReturnType()).map(symbol => symbol.name);
-  })];
+  const buildRoot = path.resolve(process.env.OUCL_BUILD_ROOT ?? 'dist');
+  const product = await builtProduct(buildRoot);
+  const { edition, records } = await editionCatalog(product.edition);
+  const methods = bridgeMethods(records);
   const environment = {
     ...process.env,
     OUCL_SMOKE_PROFILE: profile,
     OUCL_SMOKE_BRIDGE_KEYS: JSON.stringify(methods),
     OUCL_SMOKE_CATALOG: JSON.stringify({ edition, manifests: records.map(item => item.manifest) }),
-    OUCL_SMOKE_BUILD_ROOT: path.resolve(process.env.OUCL_BUILD_ROOT ?? 'dist'),
+    OUCL_SMOKE_BUILD_ROOT: buildRoot,
   };
   delete environment.ELECTRON_RUN_AS_NODE;
   delete environment.OUCL_MICROSOFT_CLIENT_ID;

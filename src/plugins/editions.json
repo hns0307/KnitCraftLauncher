@@ -54,8 +54,8 @@
       "workbench.v1"
     ]
   },
-  "campus": {
-    "id": "campus",
+  "standard": {
+    "id": "standard",
     "bundled": [
       "oucl.storage",
       "oucl.roots",
@@ -82,18 +82,13 @@
       "oucl.modrinth-search",
       "oucl.mods",
       "oucl.distribution-history",
-      "oucl.distribution-preview",
-      "oucl.distribution-execution",
       "oucl.accounts-online",
       "oucl.microsoft",
       "oucl.skin",
       "oucl.web",
       "oucl.multiplayer",
       "oucl.online-tools",
-      "oucl.forum",
       "oucl.gradient-text",
-      "oucl.campus-workbench",
-      "oucl.campus-notice",
       "oucl.bmclapi",
       "oucl.pack-import",
       "oucl.skin-center"
@@ -129,7 +124,6 @@
       "oucl.skin",
       "oucl.web",
       "oucl.multiplayer",
-      "oucl.forum",
       "oucl.gradient-text",
       "oucl.pack-import",
       "oucl.skin-center"

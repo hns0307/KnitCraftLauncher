@@ -1,5 +1,7 @@
 import type { PluginAction, PluginReply } from './plugins.js';
 import type { BundledBridge } from '../../plugins/generated/launcher.js';
+import type { DistributionBridge } from './distribution-preview.js';
+import type { DistributionExecutionBridge } from './distribution-execution.js';
 import type { MessageKey } from '../locales/messages.js';
 export type { Capability } from '../plugins/manifest.js';
 
@@ -30,7 +32,8 @@ export interface HandshakeData {
 }
 export type HandshakeResult = { contractVersion: 1; requestId: string; ok: true; data: HandshakeData }
   | { contractVersion: 1; requestId: string; ok: false; error: AppError };
-export type LauncherBridge = BundledBridge & { handshake(): Promise<HandshakeResult>; plugins(action: PluginAction): Promise<PluginReply> };
+export type LauncherBridge = BundledBridge & Partial<DistributionBridge & DistributionExecutionBridge>
+  & { handshake(): Promise<HandshakeResult>; plugins(action: PluginAction): Promise<PluginReply> };
 
 /** Accepts a plain DTO with exact keys, excluding arrays and null. */
 export function exactObject(value: unknown, keys: readonly string[]): value is Record<string, unknown> {

@@ -11,6 +11,7 @@ import { isTrustedDocument, negotiateHandshake } from '../ipc/handshake.js';
 import { isPluginAction, PLUGINS_CHANNEL } from '../shared/contracts/plugins.js';
 import type { PluginError, PluginReply } from '../shared/contracts/plugins.js';
 import { MESSAGES } from '../shared/locales/messages.js';
+import { PRODUCT } from '../shared/product.js';
 import { PluginHost, PluginHostError } from './plugin-host.js';
 import { openPluginSettings } from './plugin-settings.js';
 import { TaskProviders } from './task-providers.js';
@@ -86,7 +87,7 @@ else void app.whenReady().then(async () => {
       worker: name => path.join(__dirname, '../workers', name),
       packaged: name => path.join(__dirname, name),
       transport: createDesktopFetch(options => net.request(options)),
-      ...(portableRoot ? { portableGameDirectory: path.join(portableRoot, 'OUCL.games') } : {}),
+      ...(portableRoot ? { portableGameDirectory: path.join(portableRoot, PRODUCT.gameDirectory) } : {}),
       ...(microsoftClientId ? { microsoftClientId } : {}),
       tasks: new TaskProviders(() => host?.service('storage')),
       onGamesIdle: () => { if (closeWhenGamesExit) app.quit(); },

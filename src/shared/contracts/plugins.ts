@@ -1,4 +1,6 @@
 import { exactObject, UUID_PATTERN } from './handshake.js';
+import { isEditionId } from '../product.js';
+import type { EditionId } from '../product.js';
 
 export const PLUGINS_CHANNEL = 'app:plugins';
 export const PLUGINS_TIMEOUT_MS = 10000;
@@ -18,7 +20,7 @@ export interface PluginStatus {
   related?: string;
 }
 export interface PluginSnapshot {
-  edition: 'minimal' | 'campus';
+  edition: EditionId;
   appearance: PluginAppearance;
   plugins: PluginStatus[];
 }
@@ -65,7 +67,7 @@ export function isPluginReply(input: unknown, requestId: string): input is Plugi
     || value.contractVersion !== 1 || value.requestId !== requestId || !UUID_PATTERN.test(requestId)) return false;
   if (value.ok === false) return typeof value.error === 'string' && errors.includes(value.error);
   if (value.ok !== true || !exactObject(value.data, ['edition', 'appearance', 'plugins'])
-    || !['minimal', 'campus'].includes(String(value.data.edition)) || !isPluginAppearance(value.data.appearance)
+    || !isEditionId(value.data.edition) || !isPluginAppearance(value.data.appearance)
     || !Array.isArray(value.data.plugins) || value.data.plugins.length > 256) return false;
   return value.data.plugins.every((item: unknown) => item !== null && typeof item === 'object' && 'id' in item && isPluginId(item.id)
     && 'state' in item && ['enabled', 'disabled', 'unavailable', 'draining'].includes(String(item.state))

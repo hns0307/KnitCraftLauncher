@@ -13,6 +13,12 @@ using System.Windows.Forms;
 
 // Windows-only bootstrap. All executable content is either embedded or bound to a build-time SHA256.
 internal static class Launcher {
+#if KCL_CLUB_EDITION
+    internal const string ProductName = "OUCL";
+#else
+    internal const string ProductName = "KnitCraftLauncher";
+#endif
+    internal const string RuntimeDirectory = ProductName + ".runtime";
     internal static readonly CancellationTokenSource Cancel = new CancellationTokenSource();
     internal static string[] Arguments;
     [STAThread] static void Main(string[] args) {
@@ -104,7 +110,7 @@ internal static class Launcher {
         for (int redirects = 0; redirects < 5; redirects++) {
             var uri = new Uri(address);
             if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo != "" || (uri.Host != "github.com" && uri.Host != "release-assets.githubusercontent.com" && uri.Host != "objects.githubusercontent.com")) throw new IOException("UNTRUSTED_DOWNLOAD");
-            var request = (HttpWebRequest)WebRequest.Create(uri); request.AllowAutoRedirect = false; request.Timeout = 30000; request.ReadWriteTimeout = 30000; request.UserAgent = "OUCL-Bootstrap";
+            var request = (HttpWebRequest)WebRequest.Create(uri); request.AllowAutoRedirect = false; request.Timeout = 30000; request.ReadWriteTimeout = 30000; request.UserAgent = ProductName + "-Bootstrap";
             using (Cancel.Token.Register(request.Abort)) using (var response = (HttpWebResponse)request.GetResponse()) {
                 if ((int)response.StatusCode >= 300 && (int)response.StatusCode < 400) { address = new Uri(uri, response.Headers["Location"]).AbsoluteUri; continue; }
                 if (response.StatusCode != HttpStatusCode.OK || response.ContentLength > 512L * 1024 * 1024) throw new IOException("BAD_RESPONSE");
@@ -128,7 +134,7 @@ internal static class Launcher {
         result.Append('\\', slashes * 2); return result.Append('"').ToString();
     }
     internal static string EnvironmentRoot(string executable) {
-        return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(executable)), "OUCL.runtime");
+        return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(executable)), RuntimeDirectory);
     }
     // Isolate portable metadata from other OUCL copies and the legacy desktop profile.
     internal static string[] ApplicationArguments(string executable, string[] args) {
@@ -169,7 +175,7 @@ internal static class Launcher {
                     Directory.Move(Path.Combine(staging, "runtime"), runtime);
                 }, () => SafeCleanup(root, staging));
             }
-            progress("正在准备 OUCL……");
+            progress("正在准备 " + ProductName + "……");
             string application = FindCache(root, "app-" + appHash, TextResource("app-manifest"));
             if (application == null) {
                 application = Path.Combine(root, "app-" + appHash);
@@ -251,15 +257,15 @@ internal sealed class BootstrapContext : ApplicationContext {
     }
 }
 internal sealed class DownloadWindow : Form {
-    readonly Label heading = new Label { Left = 28, Top = 24, Width = 440, Height = 40, Text = "OUCL", ForeColor = System.Drawing.Color.FromArgb(26, 67, 59), Font = new System.Drawing.Font("Microsoft YaHei UI", 21, System.Drawing.FontStyle.Bold) };
+    readonly Label heading = new Label { Left = 28, Top = 24, Width = 440, Height = 40, Text = Launcher.ProductName, ForeColor = System.Drawing.Color.FromArgb(26, 67, 59), Font = new System.Drawing.Font("Microsoft YaHei UI", 21, System.Drawing.FontStyle.Bold) };
     readonly Label status = new Label { Left = 30, Top = 82, Width = 456, Height = 48, Text = "正在准备运行环境……" };
-    readonly Label detail = new Label { Left = 30, Top = 174, Width = 310, Height = 45, Text = "首次准备后，将直接进入启动器。\n运行文件保存在 EXE 同级的 OUCL.runtime。", ForeColor = System.Drawing.Color.FromArgb(105, 118, 113), Font = new System.Drawing.Font("Microsoft YaHei UI", 8.5F) };
+    readonly Label detail = new Label { Left = 30, Top = 174, Width = 310, Height = 45, Text = "首次准备后，将直接进入启动器。\n运行文件保存在 EXE 同级的 " + Launcher.RuntimeDirectory + "。", ForeColor = System.Drawing.Color.FromArgb(105, 118, 113), Font = new System.Drawing.Font("Microsoft YaHei UI", 8.5F) };
     readonly ProgressBar progress = new ProgressBar { Left = 30, Top = 142, Width = 456, Height = 6, Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 24 };
     readonly Button retry = new Button { Left = 360, Top = 178, Width = 126, Height = 34, Text = "重试", Visible = false, FlatStyle = FlatStyle.Flat, BackColor = System.Drawing.Color.FromArgb(33, 104, 85), ForeColor = System.Drawing.Color.White };
     readonly Button cancel = new Button { Left = 360, Top = 178, Width = 126, Height = 34, Text = "取消", FlatStyle = FlatStyle.Flat, BackColor = System.Drawing.Color.White };
     bool working;
     internal DownloadWindow() {
-        Text = "OUCL · 准备运行环境"; ClientSize = new System.Drawing.Size(516, 240); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; MinimizeBox = false; StartPosition = FormStartPosition.CenterScreen;
+        Text = Launcher.ProductName + " · 准备运行环境"; ClientSize = new System.Drawing.Size(516, 240); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; MinimizeBox = false; StartPosition = FormStartPosition.CenterScreen;
         BackColor = System.Drawing.Color.FromArgb(246, 248, 245); Font = new System.Drawing.Font("Microsoft YaHei UI", 10F); AutoScaleMode = AutoScaleMode.Dpi;
         Controls.AddRange(new Control[] { heading, status, detail, progress, retry, cancel });
         retry.FlatAppearance.BorderSize = 0; cancel.FlatAppearance.BorderColor = System.Drawing.Color.FromArgb(216, 225, 219);

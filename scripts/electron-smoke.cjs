@@ -12,6 +12,7 @@ const timeout = setTimeout(() => { console.error('SMOKE_TIMEOUT'); app.exit(1); 
 let finished = false;
 const { edition, manifests } = JSON.parse(process.env.OUCL_SMOKE_CATALOG);
 const campus = edition.id === 'campus';
+const fullEdition = edition.id !== 'minimal';
 const restart = process.env.OUCL_SMOKE_MODE === 'restart';
 const channels = new Set();
 const handle = ipcMain.handle.bind(ipcMain);
@@ -46,10 +47,8 @@ async function verifyRegistrations(window, handshake) {
     && (id !== 'oucl.multiplayer' || process.platform === 'win32' && process.arch === 'x64'));
   if (restart) {
     enabledDefaults.splice(enabledDefaults.indexOf('oucl.java-download'), 1);
-    if (campus) {
-      enabledDefaults.splice(enabledDefaults.indexOf('oucl.fixed-pack-preview'), 1);
-      enabledDefaults.push('oucl.campus-notice', 'oucl.campus-workbench');
-    }
+    if (fullEdition) enabledDefaults.splice(enabledDefaults.indexOf('oucl.fixed-pack-preview'), 1);
+    if (campus) enabledDefaults.push('oucl.campus-notice', 'oucl.campus-workbench');
   }
   assert.deepEqual(configured.sort(), enabledDefaults.sort());
 }
@@ -257,7 +256,7 @@ async function verifyRestart(window) {
     };
   })()`);
   assert.equal(result.accounts.data.items[0].gameName, 'OUCL_Smoke');
-  assert.equal(result.tools, campus);
+  assert.equal(result.tools, fullEdition);
   assert.equal(result.fixedPack, false);
   assert.equal(channels.has('packs:inspectFixed'), false);
   if (process.env.OUCL_SMOKE_JAVA) {
@@ -302,10 +301,16 @@ async function run(window) {
     assert.ok(renderer.nodeAbsent);
     assert.equal(renderer.result.ok, true);
     await verifyRegistrations(window, renderer.result);
+    const expectedName = campus ? 'OUCL' : 'KnitCraftLauncher';
+    assert.equal(app.getName(), expectedName);
+    assert.equal(await window.webContents.executeJavaScript('document.title'), expectedName);
+    assert.equal(renderer.bridgeKeys.includes('saveForumDraft'), campus);
+    assert.equal(renderer.bridgeKeys.includes('distributionSources'), campus);
+    assert.equal(await window.webContents.executeJavaScript("Boolean(document.querySelector('[data-page=announcements]'))"), campus);
     if (restart) return await verifyRestart(window);
     const essential = await toggle(window, 'oucl.profiles', false);
     assert.equal(essential.error, 'required');
-    if (campus) {
+    if (fullEdition) {
       const modErrors = await window.webContents.executeJavaScript(`(async () => {
         const id = crypto.randomUUID();
         return [await window.oucl.listMods(id, { instanceId: '../private', expectedRevision: 1 }),
@@ -317,12 +322,24 @@ async function run(window) {
       const providers = await window.webContents.executeJavaScript(`(async () => {
         const account = await window.oucl.onlineAccounts({ kind: 'list' });
         const signIn = await window.oucl.onlineAccounts({ kind: 'beginMicrosoft' });
-        const preview = await window.oucl.distributionSources();
-        return { account, signIn, preview };
+        return { account, signIn };
       })()`);
       assert.equal(providers.account.data.microsoftConfigured, false);
       assert.equal(providers.signIn.error, 'UNCONFIGURED');
-      assert.equal(providers.preview.error.code, 'UNAVAILABLE');
+      assert.ok((await toggle(window, 'oucl.modrinth-search', false)).ok);
+      assert.equal(channels.has('resources:search'), false);
+      assert.equal(channels.has('resources:library'), true);
+      assert.ok((await toggle(window, 'oucl.modrinth-search', true)).ok);
+      if (process.platform === 'win32' && process.arch === 'x64') {
+        const room = await window.webContents.executeJavaScript("window.oucl.multiplayer({ action: 'snapshot' })");
+        assert.ok(room.ok);
+        assert.equal(room.data.engineInstalled, false);
+        assert.equal(room.data.room, null);
+      }
+    }
+    if (campus) {
+      const disabledPreview = await window.webContents.executeJavaScript('window.oucl.distributionSources()');
+      assert.equal(disabledPreview.error.code, 'UNAVAILABLE');
       const execution = await toggle(window, 'oucl.distribution-execution', true);
       assert.equal(execution.error, 'missing');
       assert.ok((await toggle(window, 'oucl.distribution-preview', true)).ok);
@@ -330,19 +347,9 @@ async function run(window) {
       assert.ok(preview.ok);
       assert.deepEqual(preview.data.sources, []);
       assert.ok((await toggle(window, 'oucl.distribution-preview', false)).ok);
-      assert.ok((await toggle(window, 'oucl.modrinth-search', false)).ok);
-      assert.equal(channels.has('resources:search'), false);
-      assert.equal(channels.has('resources:library'), true);
-      assert.ok((await toggle(window, 'oucl.modrinth-search', true)).ok);
       assert.ok((await toggle(window, 'oucl.forum', false)).ok);
       assert.equal(channels.has('desktop:deleteDraft'), false);
       assert.ok((await toggle(window, 'oucl.forum', true)).ok);
-      if (process.platform === 'win32' && process.arch === 'x64') {
-        const room = await window.webContents.executeJavaScript("window.oucl.multiplayer({ action: 'snapshot' })");
-        assert.ok(room.ok);
-        assert.equal(room.data.engineInstalled, false);
-        assert.equal(room.data.room, null);
-      }
     }
     await window.webContents.executeJavaScript(`(async () => {
       document.querySelector('.account-chooser .text-button').click(); await new Promise(resolve=>setTimeout(resolve,80));
@@ -372,7 +379,7 @@ async function run(window) {
         loaderChoices: [...document.querySelectorAll('.install-confirm label select')[0].options].map(option => option.value) };
     })()`);
     assert.equal(confirmation.selected, true); assert.equal(confirmation.disabledWithoutRoot, true);
-    assert.deepEqual(confirmation.loaderChoices, campus ? ['vanilla', 'fabric', 'quilt', 'forge', 'neoforge'] : ['vanilla']);
+    assert.deepEqual(confirmation.loaderChoices, fullEdition ? ['vanilla', 'fabric', 'quilt', 'forge', 'neoforge'] : ['vanilla']);
     console.log('SMOKE_BRIDGE_AND_ISOLATION_PASS');
     await window.webContents.executeJavaScript(`window.open('https://example.com/')`);
     assert.equal(BrowserWindow.getAllWindows().length, 1);
@@ -382,7 +389,8 @@ async function run(window) {
     await mkdir(directory, { recursive: true });
     await writeFile(path.join(directory, 'window.png'), frame.toPNG());
     const pages = { home: '.character-card', downloads: '.download-tabs',
-      ...(campus ? { announcements: '.forum-view', tools: '.feature-center-tabs' } : {}), settings: '.settings-grid' };
+      ...(campus ? { announcements: '.forum-view' } : {}),
+      ...(fullEdition ? { tools: '.feature-center-tabs' } : {}), settings: '.settings-grid' };
     async function openPage(name) {
       const selector = JSON.stringify(`.top-nav button[data-page="${name}"]`);
       await window.webContents.executeJavaScript(`document.querySelector(${selector}).click()`);
@@ -403,9 +411,9 @@ async function run(window) {
       await writeFile(path.join(directory, `${name === 'announcements' ? 'forum' : name}.png`), (await window.webContents.capturePage()).toPNG());
       const overflow = await window.webContents.executeJavaScript('document.documentElement.scrollWidth > innerWidth'); assert.equal(overflow, false, name);
     }
-    if (campus) {
+    if (campus) await verifyWorkbench(window);
+    if (fullEdition) {
       await verifyFixedPack(window);
-      await verifyWorkbench(window);
       assert.ok((await toggle(window, 'oucl.fixed-pack-preview', false)).ok);
     }
     assert.ok((await toggle(window, 'oucl.java-download', false)).ok);
@@ -423,7 +431,7 @@ async function run(window) {
       timestamp: new Date().toISOString(), status: 'PASS', electron: process.versions.electron, node: process.versions.node,
       contextIsolation: prefs.contextIsolation, sandbox: prefs.sandbox, nodeIntegration: prefs.nodeIntegration,
       bridgeMethods: renderer.bridgeKeys, rendererHasNoNode: renderer.nodeAbsent, handshake: 'PASS', businessCapabilities: renderer.result.data.capabilities, popupDenied: true,
-      edition: edition.id, installedIpcMatchesManifests: true, modBridgeSchemaAndRootChecks: campus, fixedPackPluginLifecycle: campus, workbenchSwitch: campus,
+      edition: edition.id, installedIpcMatchesManifests: true, modBridgeSchemaAndRootChecks: fullEdition, fixedPackPluginLifecycle: fullEdition, workbenchSwitch: campus,
       actualOfflineAccountDomCreation: true, accountUuidNotExposed: true, javaChooserOperated: false,
       rootsList: 'PASS', directoryButtonRendered: true, nativePickerSelected: false,
       officialCatalogLoaded: !offlineCatalog, localCatalogFixture: offlineCatalog, visibleCatalogItems: catalog.count, firstCatalogVersion: catalog.first,

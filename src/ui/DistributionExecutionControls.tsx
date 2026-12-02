@@ -22,19 +22,20 @@ export function DistributionExecutionControls({ binding, onTasks }: { binding: D
     return () => {
       alive.current = false;
       if (current.current && !confirming.current && !confirmId.current) {
-        void bridge?.cancelDistributionExecutionPreparation(current.current).catch(() => {});
+        void bridge?.cancelDistributionExecutionPreparation?.(current.current).catch(() => {});
       }
     };
   }, [bridge]);
 
   useEffect(() => {
-    if (!pendingId || !bridge) return;
+    const getPreparation = bridge?.getDistributionExecutionPreparation;
+    if (!pendingId || !getPreparation) return;
     const id = pendingId;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const result = await bridge.getDistributionExecutionPreparation(id);
+        const result = await getPreparation(id);
         if (stopped || current.current !== id) return;
         if (result.ok) {
           setPreparation(result.data);
@@ -47,7 +48,7 @@ export function DistributionExecutionControls({ binding, onTasks }: { binding: D
   }, [bridge, pendingId]);
 
   async function prepare(): Promise<void> {
-    if (!bridge || busy) return;
+    if (!bridge?.prepareDistributionExecution || busy) return;
     const previous = current.current;
     const id = confirmId.current ? undefined : previous;
     const requestId = id && (!preparation || preparation.state === 'pending') ? id : crypto.randomUUID();
@@ -55,7 +56,7 @@ export function DistributionExecutionControls({ binding, onTasks }: { binding: D
     confirmId.current = undefined;
     setBusy(true); setError(undefined); setPreparation(undefined); setTaskId(undefined);
     try {
-      if (previous && previous !== requestId) await bridge.cancelDistributionExecutionPreparation(previous).catch(() => {});
+      if (previous && previous !== requestId) await bridge.cancelDistributionExecutionPreparation?.(previous).catch(() => {});
       if (!alive.current || current.current !== requestId) return;
       const result = await bridge.prepareDistributionExecution(requestId, binding);
       if (!alive.current || current.current !== requestId) return;
@@ -66,7 +67,7 @@ export function DistributionExecutionControls({ binding, onTasks }: { binding: D
 
   async function cancel(): Promise<void> {
     const id = current.current;
-    if (!id || !bridge || busy) return;
+    if (!id || !bridge?.cancelDistributionExecutionPreparation || busy) return;
     setBusy(true);
     try {
       const result = await bridge.cancelDistributionExecutionPreparation(id);
@@ -82,7 +83,7 @@ export function DistributionExecutionControls({ binding, onTasks }: { binding: D
 
   async function confirm(): Promise<void> {
     const proposal = preparation?.proposal;
-    if (!bridge || !proposal || busy || confirming.current || proposal.conflicts.length || !proposal.changes.length) return;
+    if (!bridge?.confirmDistributionExecution || !proposal || busy || confirming.current || proposal.conflicts.length || !proposal.changes.length) return;
     const id = confirmId.current ??= crypto.randomUUID();
     confirming.current = true;
     setBusy(true); setError(undefined);

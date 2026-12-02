@@ -25,8 +25,8 @@ export function OfficialHeader({ navigation }: HeaderProps) {
         disabled={!desktop.loaded || desktop.busy} onClick={() => {
           void desktop.saveAppearance({ ...desktop.snapshot.appearance, sidebarCollapsed: !appearance.sidebarCollapsed }, true);
         }}>☰</button>
-      {appearance.icon ? <img className="brand-custom-icon" src={appearance.icon} alt="" /> : <span className="brand-symbol">O<span /></span>}
-      <strong>OUCL</strong><span className="brand-caption">{MESSAGES.uiBrandCaption}</span>
+      {appearance.icon ? <img className="brand-custom-icon" src={appearance.icon} alt="" /> : <span className="brand-symbol">{MESSAGES.appName[0]}<span /></span>}
+      <strong>{MESSAGES.appName}</strong><span className="brand-caption">{MESSAGES.uiBrandCaption}</span>
     </div>
     {navigation}
     <WorkbenchStatus />
@@ -60,10 +60,10 @@ export function OfficialSidebar() {
       window.dispatchEvent(new Event('oucl:vanilla-downloads'));
       state.setPage('downloads');
     }}>＋ {MESSAGES.uiInstallGame}</button>
-    <div className="sidebar-bottom"><span className="tiny-square" /><span>OUCL <strong>0.5.0</strong></span><small>{MESSAGES.uiLocalLibrary}</small></div>
+    <div className="sidebar-bottom"><span className="tiny-square" /><span>{MESSAGES.appName} <strong>0.5.0</strong></span><small>{MESSAGES.uiLocalLibrary}</small></div>
   </aside>;
 }
 
 export function OfficialFooter() {
-  return <footer className="page-footer"><span>OUCL</span><span>{MESSAGES.uiFooter}</span><span>0.5.0</span></footer>;
+  return <footer className="page-footer"><span>{MESSAGES.appName}</span><span>{MESSAGES.uiFooter}</span><span>0.5.0</span></footer>;
 }

@@ -20,7 +20,7 @@ internal static class BootstrapTests {
     }
     [STAThread] static void Main(string[] args) {
         string root = Path.GetFullPath(args[0]); Directory.CreateDirectory(root);
-        Assert(Launcher.EnvironmentRoot(Path.Combine(root, "portable", "OUCL.exe")) == Path.Combine(root, "portable", "OUCL.runtime"));
+        Assert(Launcher.EnvironmentRoot(Path.Combine(root, "portable", "OUCL.exe")) == Path.Combine(root, "portable", Launcher.RuntimeDirectory));
         string originalDirectory = Environment.CurrentDirectory;
         var firstError = new IOException("PREPARATION_FAILED");
         Exception observed = null;
@@ -43,10 +43,10 @@ internal static class BootstrapTests {
         Assert(Launcher.FailureMessage(new System.Net.WebException()).Contains("下载失败"));
         Assert(Launcher.FailureMessage(new IOException("HASH_MISMATCH")).Contains("校验失败"));
         Environment.CurrentDirectory = root;
-        Assert(Launcher.EnvironmentRoot(Path.Combine(root, "elsewhere", "OUCL.exe")) == Path.Combine(root, "elsewhere", "OUCL.runtime"));
+        Assert(Launcher.EnvironmentRoot(Path.Combine(root, "elsewhere", "OUCL.exe")) == Path.Combine(root, "elsewhere", Launcher.RuntimeDirectory));
         Environment.CurrentDirectory = originalDirectory;
         string executable = Path.Combine(root, "portable 中文", "OUCL.exe");
-        string expectedProfile = "--user-data-dir=" + Path.Combine(root, "portable 中文", "OUCL.runtime", "profile");
+        string expectedProfile = "--user-data-dir=" + Path.Combine(root, "portable 中文", Launcher.RuntimeDirectory, "profile");
         Assert(Launcher.ApplicationArguments(executable, new string[0])[0] == expectedProfile);
         string[] defaults = Launcher.ApplicationArguments(executable, new[] {"--disable-gpu"});
         Assert(defaults.Length == 2 && defaults[0] == "--disable-gpu" && defaults[1] == expectedProfile);

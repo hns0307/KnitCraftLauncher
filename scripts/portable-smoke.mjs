@@ -4,9 +4,12 @@ import { cp, mkdir, mkdtemp, readFile, lstat, unlink, writeFile, realpath } from
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
-// Uses only repository-built EXEs and the installed Electron payload; no download or user profile is needed.
+import { builtProduct } from './edition.mjs';
+
+// Uses a repository-built EXE and the installed Electron payload with an isolated profile.
+const product = await builtProduct(path.resolve(process.env.OUCL_BUILD_ROOT ?? 'dist'));
 const meta = JSON.parse(await readFile('package.json', 'utf8'));
-const executable = path.resolve(process.env.OUCL_EXE_TEST_PATH ?? `release/OUCL-${meta.version}.exe`);
+const executable = path.resolve(process.env.OUCL_EXE_TEST_PATH ?? `release/${product.name}-${meta.version}${product.edition === 'minimal' ? '-minimal' : ''}.exe`);
 const base = await mkdtemp(path.resolve('.test-build/portable-roots-'));
 const electronVersion = JSON.parse(await readFile('node_modules/electron/package.json', 'utf8')).version;
 const checksum = JSON.parse(await readFile('node_modules/electron/checksums.json', 'utf8'))[`electron-v${electronVersion}-win32-x64.zip`];
@@ -16,10 +19,10 @@ const report = { status: 'PASS', timestamp: new Date().toISOString(), executable
 
 async function fixture(name, blocked) {
   const folder = path.join(base, name); await mkdir(folder);
-  const entry = path.join(folder, 'OUCL.exe'); await cp(executable, entry);
-  const runtime = path.join(folder, 'OUCL.runtime'); await mkdir(runtime);
+  const entry = path.join(folder, `${product.name}.exe`); await cp(executable, entry);
+  const runtime = path.join(folder, product.runtimeDirectory); await mkdir(runtime);
   await cp('node_modules/electron/dist', path.join(runtime, `electron-${checksum}`), { recursive: true });
-  const games = path.join(folder, 'OUCL.games'); if (blocked) await writeFile(games, 'fixture blocker');
+  const games = path.join(folder, product.gameDirectory); if (blocked) await writeFile(games, 'fixture blocker');
   return { folder, entry, games, profile: path.join(runtime, 'profile') };
 }
 

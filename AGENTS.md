@@ -1,6 +1,6 @@
-# OUCL · Codex 仓库协作规则
+# KnitCraftLauncher · Codex 仓库协作规则
 
-OUCL 是面向高校社团的 Minecraft Java 版桌面启动器。本规则适用于整个仓库。默认使用中文沟通，代码标识符和技术术语沿用项目约定。
+KnitCraftLauncher 是 Minecraft Java 版桌面启动器。OUCL 社团版随包加载 `.oucl-plugins` 中的第一方社团插件。本规则适用于整个仓库。默认使用中文沟通，代码标识符和技术术语沿用项目约定。
 
 ## 1. 开工前
 
@@ -54,8 +54,8 @@ OUCL 是面向高校社团的 Minecraft Java 版桌面启动器。本规则适�
 ## 7. 创建与分类 GitHub Issue
 
 1. **查重并写清验收。** 创建前搜索已有 Issue，发现同一问题时在原 Issue 补充证据。新 Issue 的标题概括问题或目标，正文说明背景、范围和可验证的验收条件。缺陷报告补充受影响版本、复现步骤、预期行为和实际结果。
-2. **设置里程碑。** 已排期的 Issue 归入与目标版本或维护主题匹配的开放里程碑。已有明确交付目标且需要新建里程碑时，写明范围和验收条件，交付日期已确定时设置截止日期。尚未排期时，在正文说明归属待定，排期确定后补填。[仓库里程碑](https://github.com/hns0307/OUCL/milestones)
-3. **选择主类型标签。** 按 Issue 的主要目的选择一个现有类型标签。按实际影响补充 `area:*` 和 `platform:*` 标签，例如 `area:launch` 和 `platform:windows`。[仓库标签](https://github.com/hns0307/OUCL/labels)
+2. **设置里程碑。** 已排期的 Issue 归入与目标版本或维护主题匹配的开放里程碑。已有明确交付目标且需要新建里程碑时，写明范围和验收条件，交付日期已确定时设置截止日期。尚未排期时，在正文说明归属待定，排期确定后补填。[仓库里程碑](https://github.com/hns0307/KnitCraftLauncher/milestones)
+3. **选择主类型标签。** 按 Issue 的主要目的选择一个现有类型标签。按实际影响补充 `area:*` 和 `platform:*` 标签，例如 `area:launch` 和 `platform:windows`。[仓库标签](https://github.com/hns0307/KnitCraftLauncher/labels)
 
    | 类型标签 | 适用场景 |
    | --- | --- |

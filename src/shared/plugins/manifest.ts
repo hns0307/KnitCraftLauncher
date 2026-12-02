@@ -23,7 +23,7 @@ export interface PluginManifest {
 }
 
 export interface EditionManifest {
-  id: 'minimal' | 'campus';
+  id: import('../product.js').EditionId;
   bundled: readonly string[];
   enabledByDefault: readonly string[];
   requiredCapabilities: readonly Capability[];

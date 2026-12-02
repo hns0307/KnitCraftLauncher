@@ -18,13 +18,13 @@ export function DistributionPanel({ enabled, executionEnabled, rootId, instanceI
   const alive = useRef(false); const request = useRef<string | undefined>(undefined);
   useEffect(() => {
     alive.current = true; const bridge = window.oucl;
-    if (enabled && bridge) void bridge.distributionSources().then(result => { if (!alive.current) return;
+    if (enabled && bridge?.distributionSources) void bridge.distributionSources().then(result => { if (!alive.current) return;
       if (result.ok && 'sources' in result.data) { setSources(result.data.sources); setSourceId(result.data.sources[0]?.sourceId ?? ''); } else if (!result.ok) setError(result.error.messageKey);
     }).catch(() => { if (alive.current) setError('unavailable'); });
-    return () => { alive.current = false; if (request.current && bridge) void bridge.cancelDistributionPreview(request.current).catch(() => {}); };
+    return () => { alive.current = false; if (request.current) void bridge?.cancelDistributionPreview?.(request.current).catch(() => {}); };
   }, [enabled]);
   async function inspect(): Promise<void> {
-    const bridge = window.oucl; if (!bridge || !rootId || !instanceId || busy) return;
+    const bridge = window.oucl; if (!bridge?.previewDistribution || !rootId || !instanceId || busy) return;
     const id = crypto.randomUUID(); request.current = id; setBusy(true); setError(undefined); setPreview(undefined);
     try { const result = await bridge.previewDistribution(id, { rootId, instanceId, sourceId, packageId, packageVersion });
       if (!alive.current || request.current !== id) return;
@@ -33,7 +33,7 @@ export function DistributionPanel({ enabled, executionEnabled, rootId, instanceI
     finally { if (alive.current && request.current === id) { request.current = undefined; setBusy(false); } }
   }
   async function cancel(): Promise<void> {
-    const id = request.current; if (!id || !window.oucl) return;
+    const id = request.current; if (!id || !window.oucl?.cancelDistributionPreview) return;
     try { const result = await window.oucl.cancelDistributionPreview(id); if (alive.current && request.current === id && !result.ok) setError(result.error.messageKey); }
     catch { if (alive.current && request.current === id) setError('unavailable'); }
   }

@@ -24,7 +24,7 @@ function DistributionRecovery({ taskId, refresh }: { taskId: string; refresh: ()
   }, []);
   async function recover(): Promise<void> {
     const bridge = window.oucl;
-    if (busy || !bridge) return;
+    if (busy || !bridge?.recoverDistributionExecution) return;
     setBusy(true); setMessage(undefined);
     try {
       const result = await bridge.recoverDistributionExecution(requestId.current ??= crypto.randomUUID(), taskId);
