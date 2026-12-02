@@ -65,7 +65,7 @@ export function PluginSettings() {
           <small>{MESSAGES[stateName[plugin.state]]}{plugin.block && ' · ' + PLUGIN_ERRORS[plugin.block]}
             {plugin.related && ' ' + (PLUGIN_NAMES[plugin.related] ?? plugin.related)}</small></div>
         <button type="button" className="secondary" disabled={busy || plugin.state === 'draining'
-          || plugin.state === 'enabled' && !!plugin.block || plugin.state === 'unavailable' && plugin.block === 'incompatible'}
+          || plugin.state === 'enabled' && (plugin.block === 'required' || plugin.block === 'depends') || plugin.state === 'unavailable' && plugin.block === 'incompatible'}
           onClick={() => { void change({ kind: 'enable', id: plugin.id, enabled: plugin.state !== 'enabled' }); }}>
           {plugin.state === 'enabled' ? MESSAGES.pluginDisabled : MESSAGES.pluginEnabled}
         </button>

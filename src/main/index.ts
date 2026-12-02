@@ -47,8 +47,8 @@ function createWindow(): BrowserWindow {
   const revoke = (): void => { sessions.delete(id); host?.ownerRevoked(id); };
   contents.once('destroyed', revoke);
   contents.on('render-process-gone', revoke);
-  contents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
-    if (mainFrame && !inPlace) {
+  contents.on('did-start-navigation', details => {
+    if (details.isMainFrame && !details.isSameDocument) {
       revoke();
       sessions.set(id, randomUUID());
     }

@@ -1,6 +1,6 @@
 import { BrowserWindow, dialog } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { DESKTOP_CHANNELS } from '../../shared/contracts/desktop.js';
+import { DESKTOP_APPEARANCE_CHANNELS } from '../../shared/contracts/desktop.js';
 import { handleDesktop } from '../../ipc/desktop.js';
 import { DesktopService } from '../../services/desktop/service.js';
 import { ModrinthClient } from '../../services/resources/modrinth.js';
@@ -10,10 +10,12 @@ import type { PluginContext } from '../../main/plugin-host.js';
 
 export default function activate(context: PluginContext): void {
   const desktop = new DesktopService(context.require('storage'));
+  context.provide('desktop', desktop);
   const images = new DesktopImages(new ModrinthClient(context.environment.transport));
   const selections = new Map<number, Promise<string>>();
-  for (const channel of DESKTOP_CHANNELS) context.handle(channel, (event, input, trusted) =>
-    handleDesktop(channel, input, trusted(), randomUUID(), desktop, async () => {
+  for (const channel of DESKTOP_APPEARANCE_CHANNELS) context.handle(channel, (event, input, trusted) =>
+    handleDesktop(channel, input, trusted(), randomUUID(),
+      channel !== 'desktop:chooseIcon' || context.isEnabled('oucl.appearance') ? desktop : undefined, async () => {
       const id = event.sender.id;
       const pending = selections.get(id);
       if (pending) return pending;

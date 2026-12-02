@@ -68,7 +68,7 @@ export default async function activate(plugin: PluginContext): Promise<void> {
     },
   });
   for (const channel of MOD_CHANNELS) plugin.handle(channel, (_event, input, trusted) =>
-    handleMods(channel, input, trusted(), randomUUID(), modDispatcher(checks, planner, plans, installs)));
+    handleMods(channel, input, trusted(), randomUUID(), modDispatcher(checks, planner, plans, installs)), ['mods:list', 'mods:check', 'mods:confirm'].includes(channel));
   for (const channel of MAINTENANCE_PREVIEW_CHANNELS) plugin.handle(channel, (_event, input, trusted) =>
     handleMaintenancePreview(channel, input, trusted(), randomUUID(), previews));
   const targets = storage.supportsModTargets ? new TargetAdapter(storage, checks, installs, plugin.require('distributionHistory')) : undefined;

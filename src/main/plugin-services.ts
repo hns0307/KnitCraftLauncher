@@ -1,3 +1,4 @@
+import type { DesktopService } from '../services/desktop/service.js';
 import type { CatalogService } from '../services/catalog/service.js';
 import type { StorageClient } from '../services/workers/storage-client.js';
 import type { InstallerService } from '../services/install/installer.js';
@@ -17,6 +18,7 @@ import type { TaskProviders } from './task-providers.js';
 
 export interface MainServices {
   storage: StorageClient;
+  desktop: DesktopService;
   catalog: CatalogService;
   profiles: Pick<ProfileService, 'list' | 'registerJava'>;
   preferences: () => Readonly<DownloadPreferences>;

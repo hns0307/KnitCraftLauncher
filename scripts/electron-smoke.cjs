@@ -4,6 +4,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 
 app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('disable-background-networking');
 const offlineCatalog = process.env.OUCL_SMOKE_OFFLINE === '1';
 const minecraft = offlineCatalog ? require('./minecraft-smoke-fixture.cjs')(process.env.OUCL_SMOKE_JAR) : undefined;
 if (minecraft) globalThis.fetch = minecraft.fetch;
@@ -192,8 +193,14 @@ async function taskResult(window, taskId) {
 
 async function verifyVanilla(window) {
   const run = script => window.webContents.executeJavaScript(script);
-  const root = await choosePath(window, process.env.OUCL_SMOKE_GAMES, 'chooseRoot');
-  assert.equal(root.selection, 'chosen');
+  const choose = dialog.showOpenDialog;
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [process.env.OUCL_SMOKE_GAMES] });
+  try {
+    await run("document.querySelector('.top-nav button[data-page=settings]').click(); document.querySelector('.root-settings button').click()");
+    await until(window, "document.querySelector('.registered-root')");
+  } finally { dialog.showOpenDialog = choose; }
+  const root = (await run('window.oucl.listRoots()')).data.items[0];
+  assert.equal(root.available, true);
   const java = await choosePath(window, process.env.OUCL_SMOKE_JAVA, 'chooseJava');
   assert.ok(java);
   const accountId = (await run('window.oucl.listAccounts()')).data.items[0].accountId;
@@ -218,6 +225,21 @@ async function verifyVanilla(window) {
   await taskResult(window, stop.data.taskId);
   const exited = await run(`window.oucl.getSession(${JSON.stringify(sessionId)})`);
   assert.equal(exited.data.state, 'exited');
+  await run("document.querySelector('.top-nav [data-page=downloads]').click()");
+  await until(window, "document.querySelector('[data-task-center] .section-heading button')");
+  await run("document.querySelector('[data-task-center] .section-heading button').click()");
+  const task = `document.querySelector(` + JSON.stringify(`.install-task[data-task-id="${install.data.taskId}"]`) + `)`;
+  await until(window, task);
+  if (campus) {
+    const placement = { theme: null, workbench: 'oucl.campus-workbench.campus', pages: {} };
+    assert.ok((await plugins(window, { kind: 'appearance', appearance: placement })).ok);
+    await run("window.dispatchEvent(new Event('focus'))");
+    await until(window, "document.querySelector('.campus-topbar')");
+    assert.equal(await run('Boolean(' + task + ')'), true);
+    assert.equal(await run("document.querySelector('.instance-item[aria-pressed=true]').dataset.instanceId"), instanceId);
+    await run("document.querySelector('[data-plugin-recovery]').click()");
+    await until(window, "!document.querySelector('.campus-topbar') && " + task);
+  }
   assert.equal(minecraft.deniedRequests(), 0);
   await writeFile(path.join(process.env.OUCL_SMOKE_PROFILE, 'smoke-game.json'), JSON.stringify({
     rootId: root.rootId, instanceId, accountId, taskId: install.data.taskId, sessionId,
@@ -301,6 +323,26 @@ async function run(window) {
       assert.equal(providers.account.data.microsoftConfigured, false);
       assert.equal(providers.signIn.error, 'UNCONFIGURED');
       assert.equal(providers.preview.error.code, 'UNAVAILABLE');
+      const execution = await toggle(window, 'oucl.distribution-execution', true);
+      assert.equal(execution.error, 'missing');
+      assert.ok((await toggle(window, 'oucl.distribution-preview', true)).ok);
+      const preview = await window.webContents.executeJavaScript('window.oucl.distributionSources()');
+      assert.ok(preview.ok);
+      assert.deepEqual(preview.data.sources, []);
+      assert.ok((await toggle(window, 'oucl.distribution-preview', false)).ok);
+      assert.ok((await toggle(window, 'oucl.modrinth-search', false)).ok);
+      assert.equal(channels.has('resources:search'), false);
+      assert.equal(channels.has('resources:library'), true);
+      assert.ok((await toggle(window, 'oucl.modrinth-search', true)).ok);
+      assert.ok((await toggle(window, 'oucl.forum', false)).ok);
+      assert.equal(channels.has('desktop:deleteDraft'), false);
+      assert.ok((await toggle(window, 'oucl.forum', true)).ok);
+      if (process.platform === 'win32' && process.arch === 'x64') {
+        const room = await window.webContents.executeJavaScript("window.oucl.multiplayer({ action: 'snapshot' })");
+        assert.ok(room.ok);
+        assert.equal(room.data.engineInstalled, false);
+        assert.equal(room.data.room, null);
+      }
     }
     await window.webContents.executeJavaScript(`(async () => {
       document.querySelector('.account-chooser .text-button').click(); await new Promise(resolve=>setTimeout(resolve,80));

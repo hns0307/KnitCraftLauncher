@@ -16,6 +16,6 @@ function ForumShortcut() {
 }
 
 export default [
-  { kind: 'page', id: 'forum', route: 'announcements', order: 20, label: 'uiForum', subtitle: 'uiForumSubtitle', component: () => <ForumPage /> },
-  { kind: 'slot', id: 'shortcut', slot: 'home.cards', order: 0, component: ForumShortcut },
+  { kind: 'page', id: 'forum', route: 'announcements', order: 20, requires: ['forum.v1'], label: 'uiForum', subtitle: 'uiForumSubtitle', component: () => <ForumPage /> },
+  { kind: 'slot', id: 'shortcut', slot: 'home.cards', order: 0, requires: ['forum.v1'], component: ForumShortcut },
 ] satisfies readonly Contribution[];

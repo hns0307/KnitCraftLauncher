@@ -6,7 +6,7 @@ import { hasCode } from '../services/storage/files.js';
 
 /** Validates sender and versioned envelope before any file chooser, image request or desktop mutation. */
 export async function handleDesktop<C extends DesktopChannel>(channel: C, input: unknown, trusted: boolean, trace: string, service: DesktopService | undefined,
-  chooseIcon: () => Promise<string>, resourceIcon: (id: string) => Promise<string>): Promise<DesktopResult<C>> {
+  chooseIcon?: () => Promise<string>, resourceIcon?: (id: string) => Promise<string>): Promise<DesktopResult<C>> {
   const shape = exactObject(input, ['contractVersion', 'requestId', 'payload']);
   const id = shape && typeof input.requestId === 'string' && UUID_PATTERN.test(input.requestId) ? input.requestId : trace;
   if (!trusted) return desktopFailure(id, 'INVALID_SENDER', trace);
@@ -18,8 +18,8 @@ export async function handleDesktop<C extends DesktopChannel>(channel: C, input:
     if (channel === 'desktop:appearance' && isDesktopPayload(payload, 'desktop:appearance')) data = await service.appearance(payload.expectedRevision, payload.appearance);
     else if (channel === 'desktop:saveDraft' && isDesktopPayload(payload, 'desktop:saveDraft')) data = await service.saveDraft(payload.expectedRevision, payload.draft);
     else if (channel === 'desktop:deleteDraft' && isDesktopPayload(payload, 'desktop:deleteDraft')) data = await service.deleteDraft(payload.expectedRevision, payload.id);
-    else if (channel === 'desktop:chooseIcon') data = { icon: await chooseIcon() };
-    else if (channel === 'desktop:resourceIcon' && isDesktopPayload(payload, 'desktop:resourceIcon')) data = { icon: await resourceIcon(payload.projectId) };
+    else if (channel === 'desktop:chooseIcon' && chooseIcon) data = { icon: await chooseIcon() };
+    else if (channel === 'desktop:resourceIcon' && resourceIcon && isDesktopPayload(payload, 'desktop:resourceIcon')) data = { icon: await resourceIcon(payload.projectId) };
     else data = await service.get();
     if (!isDesktopData(data, channel)) return desktopFailure(id, 'UNAVAILABLE', trace);
     return { contractVersion: 1, requestId: id, ok: true, data };

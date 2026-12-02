@@ -202,3 +202,32 @@ test('orders shared slots, reserves official routes, and falls back for disabled
   assert.equal(choosePage(contributions, 'home', appearance, new Set(['oucl.first.use'])).replacement, undefined);
   assert.equal(choosePage(contributions.filter(item => item.plugin !== 'oucl.first'), 'home', appearance, new Set()).replacement, undefined);
 });
+
+test('an inactive task provider leaves its original task history readable and cannot mutate it', async () => {
+  const taskId = '00000000-0000-4000-8000-000000000001';
+  const root = '00000000-0000-4000-8000-000000000002';
+  const stored = { taskId, ownerId: root, kind: 'download',
+    execution: { state: 'queued', revision: 2, attempt: 0, lastSequence: 0, bytesDone: 0 } } as const;
+  const repository = {
+    get: async (owner: string, id: string) => owner === root && id === taskId ? stored : undefined,
+    readResources: async () => ({ data: { rootId: root, items: [{ taskId }] } }),
+    readModJobs: async () => undefined, readModConfirmations: async () => [],
+  } as unknown as NonNullable<ReturnType<ConstructorParameters<typeof TaskProviders>[0]>>;
+  const tasks = new TaskProviders(() => repository);
+  const snapshot = { taskId, kind: 'download', state: 'queued', stage: 'queued', revision: 2, bytesDone: 0 } as const;
+  let live = true;
+  let writes = 0;
+  const release = tasks.register(['download'], {
+    get: async () => ({ snapshot }), list: async () => [snapshot], async cancel() { writes++; },
+  }, () => live);
+  await tasks.cancel(root, taskId);
+  assert.equal(writes, 1);
+  assert.equal((await tasks.get(root, taskId))?.snapshot.state, 'queued');
+  live = false;
+  const history = await tasks.list(root);
+  assert.deepEqual(history.map(item => [item.taskId, item.state, item.revision]), [[taskId, 'needsRecovery', 2]]);
+  assert.equal((await tasks.get(root, taskId))?.snapshot.taskId, taskId);
+  await assert.rejects(tasks.cancel(root, taskId), { code: 'UNAVAILABLE' });
+  assert.equal(writes, 1);
+  release();
+});

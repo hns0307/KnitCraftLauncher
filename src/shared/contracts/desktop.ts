@@ -1,7 +1,9 @@
 import { exactObject, UUID_PATTERN } from './handshake.js';
 import type { AppError } from './handshake.js';
 
-export const DESKTOP_CHANNELS = ['desktop:get', 'desktop:appearance', 'desktop:saveDraft', 'desktop:deleteDraft', 'desktop:chooseIcon', 'desktop:resourceIcon'] as const;
+export const DESKTOP_APPEARANCE_CHANNELS = ['desktop:get', 'desktop:appearance', 'desktop:chooseIcon', 'desktop:resourceIcon'] as const;
+export const FORUM_DRAFT_CHANNELS = ['desktop:saveDraft', 'desktop:deleteDraft'] as const;
+export const DESKTOP_CHANNELS = [...DESKTOP_APPEARANCE_CHANNELS, ...FORUM_DRAFT_CHANNELS] as const;
 export type DesktopChannel = typeof DESKTOP_CHANNELS[number];
 export type HomeCard = 'banner' | 'game' | 'community';
 export interface Appearance { accent: string; background: string; surface: string; ink: string; icon: string; sidebarCollapsed: boolean; density: 'comfortable' | 'compact'; layout: 'balanced' | 'profile-left'; homeOrder: HomeCard[]; homeHidden: HomeCard[] }

@@ -6,7 +6,7 @@ const forbiddenNode = { group: ['node:*', 'electron/*', 'react/*', 'zustand/*'],
 const pureRuntimePaths = [...builtinModules, 'electron', 'react', 'zustand'].map(name => ({ name, message: forbiddenNode.message }));
 const rendererRuntimePaths = [...builtinModules, 'electron'].map(name => ({ name, message: 'Renderer cannot import Node/Electron capabilities.' }));
 
-const pluginPeers = { regex: '^\\.\\./(?!\\.\\./)|(?:^|/)plugins/[^/]+/(?:main|preload|renderer)(?:[.]|$)',
+const pluginPeers = { regex: '^\\.\\./(?!\\.\\./)|(?:^|/)plugins/[^/]+/',
   message: 'Use the plugin host service registry or the shared contracts across plugin boundaries.' };
 
 export default [

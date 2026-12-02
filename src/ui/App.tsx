@@ -14,7 +14,7 @@ import { usePluginSession } from './plugins/use-plugin-session.js';
 
 const fallbackEnabled = new Set(edition.enabledByDefault);
 
-function Workbench() {
+export function Workbench() {
   const { status, contributions, appearance, failed, fail, apply } = useWorkbench();
   const state = useLauncher();
   const desktop = useDesktop(value => value.preview ?? value.snapshot.appearance);

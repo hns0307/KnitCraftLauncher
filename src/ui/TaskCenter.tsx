@@ -46,7 +46,7 @@ export function TaskCenter({ distributionExecutionEnabled = false, resourcesEnab
   const history = state.tasks.filter(task => !activeTask(task) && task.state !== 'needsRecovery');
   const ordered = [...active, ...recovery, ...history];
   if (!state.rootId) return null;
-  return <section className="panel" aria-label={MESSAGES.taskCenterTitle}>
+  return <section className="panel" aria-label={MESSAGES.taskCenterTitle} data-task-center>
     <div className="section-heading"><h2>{MESSAGES.taskCenterTitle}</h2><button disabled={state.gameListBusy} onClick={() => { void state.refreshGame(); }}>{MESSAGES.taskRefresh}</button></div>
     <p role="status">{MESSAGES.taskLoadedActive} {active.length} · {MESSAGES.taskRecoveryCount} {recovery.length} · {MESSAGES.taskLoadedHistory} {history.length}</p>
     <p className="storage-note">{MESSAGES.taskCountsHint}</p>

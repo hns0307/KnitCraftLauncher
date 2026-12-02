@@ -9,7 +9,8 @@ import { esbuildPluginCatalog, generatePluginTypes } from './plugin-catalog.mjs'
 
 await generatePluginTypes();
 
-const fixture = process.argv[2] === 'maintenance' ? ['maintenance-ui', 'verifyMaintenance'] : ['install-retry-ui', 'verifyInstallRetry'];
+const fixtures = { maintenance: ['maintenance-ui', 'verifyMaintenance'], plugins: ['plugin-fallback-ui', 'verifyPluginFallback'] };
+const fixture = fixtures[process.argv[2]] ?? ['install-retry-ui', 'verifyInstallRetry'];
 const directory = await mkdtemp(path.join(tmpdir(), 'oucl-renderer-fixture-'));
 try {
   await build({ entryPoints: [`tests/runtime/${fixture[0]}.tsx`], bundle: true, platform: 'browser', format: 'iife', globalName: 'rendererFixture', target: 'es2023',

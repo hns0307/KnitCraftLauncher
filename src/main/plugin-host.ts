@@ -15,6 +15,7 @@ type Diagnostic = { block: PluginBlock; related?: string };
 type Service = keyof MainServices;
 type ActivePlugin = {
   visible: boolean;
+  pendingCommands: number;
   channels: Map<string, () => void>;
   taskKinds: Set<ProviderTask>;
   releaseProviders: (() => void)[];
@@ -28,7 +29,7 @@ type ActivePlugin = {
 
 export interface PluginContext {
   readonly environment: PluginEnvironment;
-  handle(channel: string, handler: PluginHandler): void;
+  handle(channel: string, handler: PluginHandler, settledBeforeDisable?: boolean): void;
   onDispose(dispose: Dispose): void;
   registerTasks(kinds: readonly ProviderTask[], provider: AdditionalTasks): void;
   onOwnerRevoked(hook: OwnerHook): void;
@@ -151,11 +152,17 @@ export class PluginHost {
     };
     return {
       environment: this.options.environment,
-      handle: (channel, handler) => {
+      handle: (channel, handler, settledBeforeDisable = false) => {
         if (!manifest.channels?.includes(channel) || activation.channels.has(channel)) throw new Error('UNDECLARED_PLUGIN_CHANNEL');
         const unregister = this.options.register(channel, (event, input) => {
           const authorize = this.options.authorize(event);
-          return handler(event, input, () => activation.visible && authorize());
+          const trusted = (): boolean => activation.visible && authorize();
+          if (!settledBeforeDisable || !trusted()) return handler(event, input, trusted);
+          activation.pendingCommands++;
+          return (async () => {
+            try { return await handler(event, input, trusted); }
+            finally { activation.pendingCommands--; }
+          })();
         });
         activation.channels.set(channel, unregister);
       },
@@ -210,7 +217,7 @@ export class PluginHost {
   private async activate(id: string): Promise<void> {
     if (this.draining.has(id)) throw new PluginHostError('draining', id);
     const plugin = this.bundled.get(id)!;
-    const activation: ActivePlugin = { visible: false, channels: new Map(), taskKinds: new Set(), releaseProviders: [], disposers: [], ownerHooks: [], hideHooks: [],
+    const activation: ActivePlugin = { visible: false, pendingCommands: 0, channels: new Map(), taskKinds: new Set(), releaseProviders: [], disposers: [], ownerHooks: [], hideHooks: [],
       busy: [], services: new Map(), withheld: new Set() };
     this.active.set(id, activation);
     try {
@@ -251,7 +258,8 @@ export class PluginHost {
     const dependent = [...this.active.keys()].find(other =>
       this.bundled.get(other)?.manifest.dependencies?.some(dep => dep.id === id && !dep.optional));
     if (dependent) return { block: 'depends', related: dependent };
-    if (this.active.get(id)?.busy.some(probe => probe())) return { block: 'busy' };
+    const activation = this.active.get(id);
+    if (activation && (activation.pendingCommands > 0 || activation.busy.some(probe => probe()))) return { block: 'busy' };
   }
 
   /** Uses the official presentation for this process without losing the saved standard launch. */

@@ -60,5 +60,5 @@ export function registerMultiplayerIpc(service: MultiplayerService, register: Pl
     } catch (error) {
       return { contractVersion: 1, requestId, ok: false, error: { code: error instanceof RoomError ? error.code : 'UNAVAILABLE', traceId } };
     }
-  });
+  }, true);
 }

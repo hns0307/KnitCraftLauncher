@@ -33,5 +33,5 @@ export default async function activate(context: PluginContext): Promise<void> {
         data = { opened: true };
       } else throw new ResourceContractError('INVALID_ARGUMENT');
       return data;
-    }) as ResourceDispatcher));
+    }) as ResourceDispatcher), channel === 'resources:download' || channel === 'resources:addToInstance');
 }
