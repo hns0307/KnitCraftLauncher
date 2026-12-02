@@ -4,6 +4,10 @@
 
 用户明确要求“完成Issue1,提交PR并合并”。G2 授权覆盖 Mojang Java 要求的只读查询、安装确认的兼容性反馈和备选组合、主进程安装受理校验，以及回归验证、提交 PR 和合并。Java 支持范围沿用 D-03。 [#1](https://github.com/hns0307/KnitCraftLauncher/issues/1)
 
+## 2026-12-02 首次安装引导
+
+用户要求“完成Issue6,提交PR并合并”。G2 授权覆盖首页创建档案、首个实例的安装和启动入口，以及 PR 交付。引导复用现有的档案、目录、版本安装和启动流程。 [KnitCraftLauncher #6](https://github.com/hns0307/KnitCraftLauncher/issues/6)
+
 ## 2026-12-02 随包插件宿主完整迁移
 
 用户明确要求“完成Issue #64”。G2 授权覆盖 Issue 中的内置插件宿主、界面扩展、跨进程契约、业务 provider 和两套发行版。采用现有工具链，沿用数据所有权与 Electron 安全约束。 [ADR 005](../../docs/adr/ADR-005-bundled-plugin-host.md) · [#64](https://github.com/hns0307/OUCL/issues/64)

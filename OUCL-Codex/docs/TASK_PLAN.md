@@ -4,6 +4,8 @@
 
 ## 1. 使用方式与状态
 
+2026-12-02 首次安装引导进入 G2。首页可直接填写离线档案，游戏库为空时进入 Minecraft 版本选择，首个实例就绪后显示启动入口。回归检查覆盖跳过、重开以及已有选择保留。Windows 工程与运行时结果见交付 PR。 [KnitCraftLauncher #6](https://github.com/hns0307/KnitCraftLauncher/issues/6)
+
 2026-12-02 内置插件宿主（#64）完整迁移进入 G2。按 [ADR 005](../../docs/adr/ADR-005-bundled-plugin-host.md) 验收随包清单、生命周期、界面贡献、任务 provider、账号和制品接口。校园版与最小启动器通过各自的 Windows 冒烟和 EXE 打包验证。 [#64](https://github.com/hns0307/OUCL/issues/64)
 
 2026-12-02 内置插件宿主（#64）。固定整合包预览迁移进入 G2，只迁移原预览通道、握手能力与 Minecraft 下载页入口。启停及请求排空已通过 PR #67 的 Windows CI。按用户要求依次推进，先交付 [#66](https://github.com/hns0307/OUCL/issues/66) 评审文档，再迁移官方外壳与首页，随后推进任务提供者、Java 与安装器及其余领域。[设计草案](../../docs/PLUGIN_HOST_DRAFT.md) · [#64](https://github.com/hns0307/OUCL/issues/64)

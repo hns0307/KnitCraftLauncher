@@ -110,7 +110,6 @@ textarea{font:inherit;font-size:13px;padding:12px;border:1px solid var(--outline
 .first-run-steps li { padding-inline-start: 6px; }
 .first-run-steps button { margin-inline-start: 12px; }
 .first-run-reopen { margin-bottom: 12px; }
-.accounts-focus:focus-visible { outline: 2px solid var(--green); outline-offset: 4px; }
 .toolbox-panel { max-width: 900px; }
 .toolbox-panel > textarea { display: block; width: 100%; box-sizing: border-box; margin-block: 8px 16px; resize: vertical; }
 .toolbox-colors { display: flex; flex-wrap: wrap; gap: 24px; margin-block: 16px; }

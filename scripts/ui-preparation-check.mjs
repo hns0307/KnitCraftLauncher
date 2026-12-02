@@ -63,8 +63,9 @@ try {
   button(render(AppearanceSettings), MESSAGES.uiChooseIcon).props.onClick(); await nextTurn();
   check(alerts(render(AppearanceSettings)).some(node => node.props.children === MESSAGES.unavailable), 'picker rejection renders a controlled error');
   reset(); let reads = 0;
-  const props = { settings: undefined, rootId: 'existing', accounts: [], accountId: undefined, enabled: true, error: undefined,
-    onOpenSettings() { throw new Error('unexpected navigation'); }, onOpenAccounts() { throw new Error('unexpected navigation'); }, onRetry: async () => { reads++; } };
+  const props = { settings: undefined, rootId: 'existing', accounts: [], accountId: undefined, instances: [], instancesComplete: false, enabled: true, installEnabled: true, error: undefined,
+    onOpenSettings() { throw new Error('unexpected navigation'); }, onOpenAccounts() { throw new Error('unexpected navigation'); },
+    onOpenInstall() { throw new Error('unexpected navigation'); }, onRetry: async () => { reads++; } };
   tree = render(FirstRunGuide, props);
   check(!all(tree).some(node => node.type === 'ol') && reads === 0, 'unread settings do not show a missing-configuration checklist or trigger reads');
   button(tree, MESSAGES.firstRunSkip).props.onClick(); tree = render(FirstRunGuide, props);

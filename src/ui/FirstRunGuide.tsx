@@ -2,18 +2,27 @@ import { useState } from 'react';
 import { MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
 import { firstRunStatus } from './first-run.js';
-import type { FirstRunInput } from './first-run.js';
+import type { FirstRunInput, FirstRunStatus } from './first-run.js';
 
 interface FirstRunGuideProps extends FirstRunInput {
   enabled: boolean;
+  installEnabled: boolean;
   error: MessageKey | undefined;
   onOpenSettings(): void;
   onOpenAccounts(): void;
+  onOpenInstall(): void;
   onRetry(): Promise<void>;
 }
 
+const GAME_STEP_MESSAGES: Record<FirstRunStatus['game'], MessageKey> = {
+  checking: 'instancesPartial',
+  install: 'firstRunGameMissing',
+  installing: 'stateInstalling',
+  ready: 'firstRunGameReady',
+};
+
 /** Session-only, optional preparation guide. Existing controls own every persistent choice. */
-export function FirstRunGuide({ enabled, error, onOpenSettings, onOpenAccounts, onRetry, ...input }: FirstRunGuideProps) {
+export function FirstRunGuide({ enabled, installEnabled, error, onOpenSettings, onOpenAccounts, onOpenInstall, onRetry, ...input }: FirstRunGuideProps) {
   const status = firstRunStatus(input);
   const [dismissed, setDismissed] = useState(false);
   const [opened, setOpened] = useState(false);
@@ -32,8 +41,14 @@ export function FirstRunGuide({ enabled, error, onOpenSettings, onOpenAccounts, 
     <p className="muted small">{MESSAGES.firstRunHint}</p>
     {!status.loaded ? !error && <p role="status">{MESSAGES.firstRunLoading}</p> : <ol className="first-run-steps">
       <li><strong>{status.rootSelected ? MESSAGES.firstRunRootSelected : MESSAGES.firstRunRootMissing}</strong><button className="secondary" disabled={!enabled || busy} onClick={onOpenSettings}>{MESSAGES.firstRunOpenSettings}</button></li>
-      <li><strong>{status.accountSelected ? MESSAGES.firstRunAccountSelected : MESSAGES.firstRunAccountMissing}</strong><button className="secondary" disabled={!enabled || busy} onClick={onOpenAccounts}>{MESSAGES.firstRunOpenAccounts}</button></li>
+      <li><strong>{status.accountSelected ? MESSAGES.firstRunAccountSelected : MESSAGES.firstRunAccountMissing}</strong>
+        <button className="secondary" disabled={!enabled || busy} onClick={onOpenAccounts}>
+          {input.accounts.length === 0 ? MESSAGES.firstRunCreateAccount : MESSAGES.firstRunOpenAccounts}</button></li>
       <li><p>{status.javaRegistered ? MESSAGES.firstRunJavaRegistered : MESSAGES.firstRunJavaAutomatic}</p><button className="secondary" disabled={!enabled || busy} onClick={onOpenSettings}>{MESSAGES.firstRunOpenSettings}</button></li>
+      {status.rootSelected && status.accountSelected && <li>
+        <strong>{MESSAGES[GAME_STEP_MESSAGES[status.game]]}</strong>
+        {status.game === 'install' && <button disabled={!installEnabled || busy} onClick={onOpenInstall}>{MESSAGES.uiInstallMinecraft}</button>}
+      </li>}
     </ol>}
     <div className="save-row"><button className="secondary" disabled={!enabled || busy} onClick={() => { void retry(); }}>{busy ? MESSAGES.connecting : MESSAGES.firstRunRetry}</button>
       {status.canContinue && <button onClick={close}>{MESSAGES.firstRunContinue}</button>}</div>

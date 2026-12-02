@@ -1,7 +1,14 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
 import { useLauncher } from './launcher-state.js';
+
+const ACCOUNT_SETUP_EVENT = 'oucl:account-setup';
+
+/** Opens account setup in the visible home panel. */
+export function openAccountSetup(): void {
+  window.dispatchEvent(new Event(ACCOUNT_SETUP_EVENT));
+}
 
 /** Account selection and creation share the real offline profile projection. */
 export function AccountsPanel({ enabled, onManage }: { enabled: boolean; onManage?: () => void }) {
@@ -9,12 +16,26 @@ export function AccountsPanel({ enabled, onManage }: { enabled: boolean; onManag
   const selected = accounts.find(account => account.accountId === accountId);
   const [expanded, setExpanded] = useState(false); const [nickname, setNickname] = useState(''); const [gameName, setGameName] = useState('');
   const [saving, setSaving] = useState(false); const [error, setError] = useState<MessageKey>(); const request = useRef<string | undefined>(undefined);
+  const accountPicker = useRef<HTMLSelectElement>(null);
+  const nicknameInput = useRef<HTMLInputElement>(null);
   const gameNameHintId = useId();
   const gameNameErrorId = useId();
   const displayName = nickname.trim();
   const validGameName = /^[A-Za-z0-9_]{3,16}$/.test(gameName);
   const showGameNameError = gameName.length > 0 && !validGameName;
   const canCreate = !saving && displayName.length > 0 && validGameName;
+
+  useEffect(() => {
+    function open(): void {
+      const picker = accountPicker.current;
+      if (!enabled || !picker || picker.closest('[hidden]')) return;
+      if (accounts.length > 0) picker.focus();
+      else if (nicknameInput.current) nicknameInput.current.focus();
+      else setExpanded(true);
+    }
+    window.addEventListener(ACCOUNT_SETUP_EVENT, open);
+    return () => { window.removeEventListener(ACCOUNT_SETUP_EVENT, open); };
+  }, [enabled, accounts.length]);
   async function create(): Promise<void> {
     if (!window.oucl || !canCreate) return;
     setSaving(true); setError(undefined); request.current ??= crypto.randomUUID();
@@ -24,7 +45,7 @@ export function AccountsPanel({ enabled, onManage }: { enabled: boolean; onManag
       else { setError(result.error.messageKey); if (result.error.code !== 'TIMEOUT') request.current = undefined; }
     } catch { setError('unavailable'); } finally { setSaving(false); }
   }
-  return <div className="account-chooser"><label className="field-label">{MESSAGES.accountSelect}<select disabled={!enabled} aria-label={MESSAGES.accountSelect} value={selected?.accountId ?? ''} onChange={e => { selectAccount(e.target.value || undefined); }}>
+  return <div className="account-chooser"><label className="field-label">{MESSAGES.accountSelect}<select ref={accountPicker} disabled={!enabled} aria-label={MESSAGES.accountSelect} value={selected?.accountId ?? ''} onChange={e => { selectAccount(e.target.value || undefined); }}>
     {!selected && <option value="" disabled>{accounts.length ? MESSAGES.accountPlaceholder : MESSAGES.accountEmpty}</option>}
     {accounts.map(a => <option key={a.accountId} value={a.accountId} disabled={!a.ready}>{a.displayName} · {a.gameName || MESSAGES.uiMicrosoft}</option>)}
     </select></label><button className="text-button" disabled={!enabled} aria-expanded={expanded} onClick={() => { setExpanded(!expanded); }}>{MESSAGES.uiAddAccount}</button>
@@ -32,7 +53,7 @@ export function AccountsPanel({ enabled, onManage }: { enabled: boolean; onManag
     {profileError && <p role="status">{MESSAGES.onlineAccountReadIncomplete}</p>}
     {onManage && <button className="text-button" onClick={onManage}>{MESSAGES.uiAccountCenter}</button>}
     {expanded && <form className="account-form" onSubmit={e => { e.preventDefault(); void create(); }}>
-      <label>{MESSAGES.accountNickname}<input maxLength={80} value={nickname} onChange={e => { setNickname(e.target.value); request.current = undefined; }} /></label>
+      <label>{MESSAGES.accountNickname}<input ref={nicknameInput} autoFocus maxLength={80} value={nickname} onChange={e => { setNickname(e.target.value); request.current = undefined; }} /></label>
       <label>{MESSAGES.accountGameName}
         <input maxLength={16} value={gameName} aria-invalid={showGameNameError}
           aria-describedby={showGameNameError ? `${gameNameHintId} ${gameNameErrorId}` : gameNameHintId}

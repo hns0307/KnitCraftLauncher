@@ -74,6 +74,8 @@ jobs:
           OUCL_SMOKE_OFFLINE: '1'
           OUCL_SMOKE_REPORT_DIRECTORY: ${{ runner.temp }}/knitcraft-smoke-standard
         run: |
+          node scripts/renderer-fixture.mjs first-run
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/renderer-fixture.mjs maintenance
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/renderer-fixture.mjs plugins

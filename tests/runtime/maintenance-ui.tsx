@@ -138,7 +138,7 @@ export async function verifyMaintenance() {
   top('home');
   registered = true; available = true; await recheck();
   await until(() => useLauncher.getState().instancesComplete
-    && document.querySelector('.selected-instance .empty-state button')?.textContent === m.uiInstallGame, 'Empty registered game directory');
+    && document.querySelector('.selected-instance .empty-state button')?.textContent === m.uiInstallMinecraft, 'Empty registered game directory');
   await verifyInstallNavigation();
   visibleInstances = instances;
   await useLauncher.getState().refreshGame();
