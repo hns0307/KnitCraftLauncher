@@ -62,7 +62,7 @@ test('publishes an enabled plugin only after the preference saves', async () => 
   await host.start();
 
   async function attempt(error?: Error) {
-    const request = { begin() {}, settle(_error?: Error) {} };
+    const request: { begin(): void; settle(error?: Error): void } = { begin() {}, settle() {} };
     const started = new Promise<void>(resolve => { request.begin = resolve; });
     pendingSaves.push(request);
     const pending = host.configure({ kind: 'enable', id, enabled: true }, permitted);
