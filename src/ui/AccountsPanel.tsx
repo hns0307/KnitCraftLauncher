@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
 import { useLauncher } from './launcher-state.js';
@@ -6,25 +6,42 @@ import { useLauncher } from './launcher-state.js';
 /** Account selection and creation share the real offline profile projection. */
 export function AccountsPanel({ enabled, onManage }: { enabled: boolean; onManage?: () => void }) {
   const { accounts, accountId, selectAccount, refreshProfiles, profileError } = useLauncher();
+  const selected = accounts.find(account => account.accountId === accountId);
   const [expanded, setExpanded] = useState(false); const [nickname, setNickname] = useState(''); const [gameName, setGameName] = useState('');
   const [saving, setSaving] = useState(false); const [error, setError] = useState<MessageKey>(); const request = useRef<string | undefined>(undefined);
+  const gameNameHintId = useId();
+  const gameNameErrorId = useId();
+  const displayName = nickname.trim();
+  const validGameName = /^[A-Za-z0-9_]{3,16}$/.test(gameName);
+  const showGameNameError = gameName.length > 0 && !validGameName;
+  const canCreate = !saving && displayName.length > 0 && validGameName;
   async function create(): Promise<void> {
-    if (!window.oucl || saving) return; setSaving(true); setError(undefined); request.current ??= crypto.randomUUID();
+    if (!window.oucl || !canCreate) return;
+    setSaving(true); setError(undefined); request.current ??= crypto.randomUUID();
     try {
-      const result = await window.oucl.createOfflineAccount(request.current, { displayName: nickname.trim(), gameName });
+      const result = await window.oucl.createOfflineAccount(request.current, { displayName, gameName });
       if (result.ok) { await refreshProfiles(); selectAccount(result.data.account.accountId); request.current = undefined; setExpanded(false); setNickname(''); setGameName(''); }
       else { setError(result.error.messageKey); if (result.error.code !== 'TIMEOUT') request.current = undefined; }
     } catch { setError('unavailable'); } finally { setSaving(false); }
   }
-  return <div className="account-chooser"><label className="field-label">{MESSAGES.accountSelect}<select disabled={!enabled} aria-label={MESSAGES.accountSelect} value={accountId ?? ''} onChange={e => { selectAccount(e.target.value || undefined); }}>
-    {!accounts.length && <option value="">{MESSAGES.accountEmpty}</option>}{accounts.map(a => <option key={a.accountId} value={a.accountId} disabled={!a.ready}>{a.displayName} · {a.gameName || MESSAGES.uiMicrosoft}</option>)}
+  return <div className="account-chooser"><label className="field-label">{MESSAGES.accountSelect}<select disabled={!enabled} aria-label={MESSAGES.accountSelect} value={selected?.accountId ?? ''} onChange={e => { selectAccount(e.target.value || undefined); }}>
+    {!selected && <option value="" disabled>{accounts.length ? MESSAGES.accountPlaceholder : MESSAGES.accountEmpty}</option>}
+    {accounts.map(a => <option key={a.accountId} value={a.accountId} disabled={!a.ready}>{a.displayName} · {a.gameName || MESSAGES.uiMicrosoft}</option>)}
     </select></label><button className="text-button" disabled={!enabled} aria-expanded={expanded} onClick={() => { setExpanded(!expanded); }}>{MESSAGES.uiAddAccount}</button>
+    {accountId && !selected?.ready && <p role="status">{MESSAGES.selectedAccountUnavailable}</p>}
     {profileError && <p role="status">{MESSAGES.onlineAccountReadIncomplete}</p>}
     {onManage && <button className="text-button" onClick={onManage}>{MESSAGES.uiAccountCenter}</button>}
     {expanded && <form className="account-form" onSubmit={e => { e.preventDefault(); void create(); }}>
       <label>{MESSAGES.accountNickname}<input maxLength={80} value={nickname} onChange={e => { setNickname(e.target.value); request.current = undefined; }} /></label>
-      <label>{MESSAGES.accountGameName}<input maxLength={16} value={gameName} onChange={e => { setGameName(e.target.value); request.current = undefined; }} /></label>
-      <p className="muted small">{MESSAGES.offlineNotice}</p><button type="submit" disabled={saving || !nickname.trim() || !/^[A-Za-z0-9_]{3,16}$/.test(gameName)}>{saving ? MESSAGES.accountCreating : MESSAGES.accountCreate}</button>
+      <label>{MESSAGES.accountGameName}
+        <input maxLength={16} value={gameName} aria-invalid={showGameNameError}
+          aria-describedby={showGameNameError ? `${gameNameHintId} ${gameNameErrorId}` : gameNameHintId}
+          onChange={e => { setGameName(e.target.value); request.current = undefined; }} />
+      </label>
+      <p id={gameNameHintId} className="muted small">{MESSAGES.accountGameNameHint}</p>
+      <div id={gameNameErrorId} className="form-error" role="status">{showGameNameError && MESSAGES.accountGameNameInvalid}</div>
+      <p className="muted small">{MESSAGES.offlineNotice}</p>
+      <button type="submit" disabled={!canCreate}>{saving ? MESSAGES.accountCreating : MESSAGES.accountCreate}</button>
     </form>}{error && <p className="form-error" role="alert">{MESSAGES[error]}</p>}
   </div>;
 }

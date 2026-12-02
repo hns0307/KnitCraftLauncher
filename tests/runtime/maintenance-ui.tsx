@@ -69,6 +69,7 @@ export async function verifyMaintenance() {
   const rootId = crypto.randomUUID(), offline = crypto.randomUUID(), online = crypto.randomUUID();
   const instances: InstanceSummary[] = ['First', 'Second'].map(displayName => ({ displayName, instanceId: crypto.randomUUID(), mcVersionId: '1.20.1', isolation: 'on', revision: 7, state: 'ready' }));
   let visibleInstances: InstanceSummary[] = [];
+  let registered = false;
   let available = false, rootReads = 0, onlineTimeout = false, signedOut = false, starts = 0;
   let finishLogin: ((r: OnlineAccountsResult) => void) | undefined;
   let relay: MultiplayerRelay | null = null;
@@ -84,7 +85,7 @@ export async function verifyMaintenance() {
   const added: ResourcePayloads['resources:addToInstance'][] = [], retries: ResourcePayloads['resources:download'][] = [];
   const bridge = {
     handshake: async () => success({ selectedVersion: 1, sessionId: crypto.randomUUID(), capabilities: ['roots.v1', 'instances.v1', 'catalog.v1', 'accounts.v1', 'accounts.online.v1', 'skin.v1', 'multiplayer.v1', 'settings.v1', 'downloads.v1', 'resources.v1', 'resources.search.v1'] }),
-    listRoots: async () => { rootReads++; return success({ items: [{ rootId, label: 'Removable', available }] }); },
+    listRoots: async () => { rootReads++; return success({ items: registered ? [{ rootId, label: 'Removable', available }] : [] }); },
     catalog: async () => {
       const releaseTime = '2023-06-12T00:00:00.000Z';
       return success({ page: { items: [{ mcVersionId: '1.20.1', type: 'release', releaseTime, status: 'verified' }] }, fetchedAt: releaseTime, cached: true });
@@ -131,11 +132,11 @@ export async function verifyMaintenance() {
     const before = rootReads; await button('.first-run-guide button', m.firstRunRetry);
     await until(() => rootReads > before, 'Home did not read roots');
   }
-  await recheck(); check(!useLauncher.getState().rootId, 'Disconnected root');
+  await recheck(); check(!useLauncher.getState().rootId, 'No registered game directory');
   await button('.selected-instance button', m.chooseStorage);
   await until(() => document.querySelector('.top-nav [data-page="settings"][aria-current="page"]'), 'Settings without a game directory');
   top('home');
-  available = true; await recheck();
+  registered = true; available = true; await recheck();
   await until(() => useLauncher.getState().instancesComplete
     && document.querySelector('.selected-instance .empty-state button')?.textContent === m.uiInstallGame, 'Empty registered game directory');
   await verifyInstallNavigation();
@@ -151,7 +152,14 @@ export async function verifyMaintenance() {
   check(element<HTMLSelectElement>('.account-chooser select').value === online && element<HTMLButtonElement>('.launch-controls .primary').disabled, 'Identity changed on timeout');
   onlineTimeout = false; await recheck(); await until(() => !element<HTMLButtonElement>('.launch-controls .primary').disabled, 'Identity did not recover');
   check(useLauncher.getState().accountId === online, 'Online role lost');
-  signedOut = true; await recheck(); await until(() => useLauncher.getState().accountId === offline, 'Confirmed sign-out');
+  signedOut = true;
+  await recheck();
+  await until(() => element('.account-chooser').textContent?.includes(m.selectedAccountUnavailable), 'Missing sign-out notice');
+  const accountSelect = element<HTMLSelectElement>('.account-chooser select');
+  check(accountSelect.value === '' && element<HTMLButtonElement>('.launch-controls .primary').disabled, 'Sign-out silently selected another account');
+  edit(accountSelect, offline);
+  await until(() => useLauncher.getState().accountId === offline && !element<HTMLButtonElement>('.launch-controls .primary').disabled,
+    'Explicit account reselection did not restore launch');
 
   top('tools'); await tools(m.uiAccountCenter); await button('.online-accounts button', m.microsoftSignIn);
   await tools(m.uiSkinCenter); await tools(m.uiAccountCenter);

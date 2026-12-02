@@ -20,6 +20,8 @@
 
 2026-12-02 启动器主仓库迁移。用户要求以 KnitCraftLauncher 为主仓库，将 OUCL 收为社团插件仓库并同步 Issue 和 PR 历史。验收覆盖两个发行版的清单、隔离的 Electron 冒烟、Windows EXE 打包及历史记录核对。
 
+2026-12-02 G2 维护。用户要求“完成Issue8,提交PR并合并”。离线档案的游戏名已提供格式示例和即时字段反馈。Linux 标准版 Electron 45 冒烟验证了中文和过短游戏名的提示，以及修正后提交、重启保留中文昵称。 [#8](https://github.com/hns0307/KnitCraftLauncher/issues/8)
+
 2026-12-02 G2 维护覆盖 #42–#44、#53–#62。离线 Electron 45 验证启动器五个页面和独立的桌面交互夹具。真实 SQLite worker 验证 999/1000 条会话、重开、登记失败及任务查询。Windows 工程、运行时与依赖检查见本次维护 PR。
 
 2026-12-02 G2 维护增量。已修复网站中心的系统浏览器打开和收藏地址。类型检查、Lint、构建和 5 项定向测试通过。Electron 45 本地夹具验证了完整地址传递、不同筛选分别收藏和重启后定位，覆盖旧收藏兼容。Linux 全量测试复跑和 `main` 的失败用例完全一致，均为 100 项。通过拉取请求交付，Windows 验收见 PR CI。 [#40](https://github.com/hns0307/OUCL/issues/40)
@@ -784,3 +786,7 @@ N5/N6 真实接入维持搁置。当前无其他已批准且未完成的独立�
 用户明确要求实施已呈交计划。以本地 main 的 OUCL 0.4.0 提交 7e27469e 为基线，在独立检出按领域并行实施 Skin Center、Web Extensions、Microsoft Authentication 和 Multiplayer Connect。主协调统一账号、启动、浏览器/下载、联机生命周期和 UI 接入。真实外部验证条件与使用方式见[四系统说明](../../docs/FEATURE_CENTERS.md)。
 
 2026-11-21 交付 OUCL 0.5.0 本地 Windows EXE，四系统接口见[IPC 说明](../../docs/contracts/FEATURE_CENTERS_IPC.md)，构建摘要见[打包记录](../../docs/validation/BOOTSTRAP-0.5.0/package.json)。
+
+## 2026-12-02 · KnitCraftLauncher 首页启动选择恢复
+
+离线 Electron 45 回归验证通过。覆盖两个离线档案、同一游戏目录下的两个实例夹具、完整退出重开、列表换序、原选择不可用时阻止启动及重选后恢复启动。Windows 验证见 PR 的工程检查。[Issue #2](https://github.com/hns0307/KnitCraftLauncher/issues/2) · [PR #14](https://github.com/hns0307/KnitCraftLauncher/pull/14)

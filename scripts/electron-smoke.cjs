@@ -14,11 +14,13 @@ const { edition, manifests } = JSON.parse(process.env.OUCL_SMOKE_CATALOG);
 const campus = edition.id === 'campus';
 const fullEdition = edition.id !== 'minimal';
 const restart = process.env.OUCL_SMOKE_MODE === 'restart';
+const offlineProfile = { displayName: '玩家甲', gameName: 'OUCL_Smoke' };
+const selection = process.env.OUCL_SMOKE_SELECTION && require('./smoke-launch-selection.cjs')(process.env.OUCL_SMOKE_SELECTION, offlineProfile.gameName);
 const channels = new Set();
 const handle = ipcMain.handle.bind(ipcMain);
 const removeHandler = ipcMain.removeHandler.bind(ipcMain);
 ipcMain.handle = (channel, callback) => {
-  handle(channel, callback);
+  handle(channel, selection ? selection.handler(channel, callback) : callback);
   channels.add(channel);
 };
 ipcMain.removeHandler = channel => {
@@ -124,6 +126,49 @@ async function until(window, expression) {
   assert.ok(ready, expression);
 }
 
+async function verifyOfflineAccount(window) {
+  const run = script => window.webContents.executeJavaScript(script);
+  const gameName = '.account-form label:nth-of-type(2) input';
+  const edit = (selector, value) => run(`(() => {
+    const field = document.querySelector(${JSON.stringify(selector)});
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(value)});
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  const fieldState = () => run(`(() => {
+    const field = document.querySelector(${JSON.stringify(gameName)});
+    const descriptions = (field.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean).map(id => {
+      const description = document.getElementById(id);
+      return description?.getClientRects().length ? description.textContent : null;
+    });
+    return { invalid: field.getAttribute('aria-invalid') === 'true', descriptions,
+      feedback: field.form.querySelector('[role=status]')?.textContent,
+      disabled: field.form.querySelector('button[type=submit]').disabled };
+  })()`);
+  await run("document.querySelector('.account-chooser .text-button').click()");
+  await until(window, "document.querySelector('.account-form')");
+  const hint = '请输入 3–16 位英文字母、数字或下划线，例如 Player_1。';
+  const feedback = '游戏名格式无效，请按示例修改。';
+  const valid = { invalid: false, descriptions: [hint], feedback: '', disabled: false };
+  assert.deepEqual(await fieldState(), { ...valid, disabled: true }, 'Empty game name');
+  await edit('.account-form label:first-of-type input', offlineProfile.displayName);
+  for (const invalidName of ['方块玩家', 'Ab']) {
+    await edit(gameName, invalidName);
+    assert.deepEqual(await fieldState(), { invalid: true, descriptions: [hint, feedback], feedback, disabled: true }, invalidName);
+    await edit(gameName, offlineProfile.gameName);
+    assert.deepEqual(await fieldState(), valid, 'Corrected game name');
+  }
+  await run("document.querySelector('.account-form button[type=submit]').click()");
+  const option = JSON.stringify(`${offlineProfile.displayName} · ${offlineProfile.gameName}`);
+  await until(window, `!document.querySelector('.account-form') && document.querySelector('.account-chooser select').selectedOptions[0]?.textContent === ${option}`);
+  const accounts = await run('window.oucl.listAccounts()');
+  assert.equal(accounts.ok, true);
+  assert.equal(accounts.data.items.length, 1);
+  const [account] = accounts.data.items;
+  assert.equal(account.displayName, offlineProfile.displayName);
+  assert.equal(account.gameName, offlineProfile.gameName);
+  assert.equal('uuid' in account, false);
+}
+
 async function verifyWorkbench(window) {
   const run = script => window.webContents.executeJavaScript(script);
   assert.ok((await toggle(window, 'oucl.campus-notice', true)).ok);
@@ -190,6 +235,67 @@ async function taskResult(window, taskId) {
   throw new Error('Task did not settle: ' + taskId);
 }
 
+async function verifyHomeLaunch(window, instance, accountId) {
+  const contents = window.webContents;
+  const run = script => contents.executeJavaScript(script);
+  const controls = { launch: '.launch-controls > .primary', account: '.account-chooser select', settings: '.version-settings-toggle' };
+  const launchButton = `document.querySelector(${JSON.stringify(controls.launch)})`;
+  const settingsButton = `document.querySelector(${JSON.stringify(controls.settings)})`;
+  const homeTab = "document.querySelector('.top-nav [data-page=home]')";
+  await run(`${homeTab}.click(); document.dispatchEvent(new Event('visibilitychange'))`);
+  await until(window, `${launchButton} && !${launchButton}.disabled && ${settingsButton}`);
+  assert.equal(await run("document.querySelector('.selected-instance h3').textContent"), instance.displayName);
+  assert.equal(await run(`document.querySelector(${JSON.stringify(controls.account)}).value`), accountId);
+
+  window.focus();
+  contents.focus();
+  async function press(keyCode) {
+    contents.sendInputEvent({ type: 'keyDown', keyCode });
+    if (keyCode === 'Enter') contents.sendInputEvent({ type: 'char', keyCode });
+    contents.sendInputEvent({ type: 'keyUp', keyCode });
+    await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  }
+
+  for (const [width, height] of [[1180, 820], [720, 520]]) {
+    const narrow = width === 720;
+    window.setSize(width, height);
+    await until(window, `matchMedia('(max-width: 740px)').matches === ${narrow}`);
+    await run('scrollTo(0, 0)');
+    if (narrow) {
+      assert.equal(await run(`(() => {
+        const headerBottom = document.querySelector('.topbar').getBoundingClientRect().bottom;
+        return ['.launch-instance strong', '.player-name h2', ${JSON.stringify(controls.launch)}].every(selector => {
+          const box = document.querySelector(selector)?.getBoundingClientRect();
+          return box && box.height > 0 && box.top >= headerBottom && box.bottom <= innerHeight;
+        });
+      })()`), true, 'The selected instance, account and launch button are on the first screen');
+      assert.equal(await run("document.querySelector('.launch-instance strong').textContent"), instance.displayName);
+    }
+    await run(`${homeTab}.focus({ preventScroll: true })`);
+    const visited = new Set();
+    for (let step = 0; step < 30 && visited.size < 3; step++) {
+      await press('Tab');
+      const control = await run(`Object.entries(${JSON.stringify(controls)}).find(([, selector]) => document.activeElement.matches(selector))?.[0]`);
+      if (control) visited.add(control);
+      if (control === 'settings') {
+        await press('Enter');
+        await until(window, `${settingsButton}.getAttribute('aria-expanded') === 'true'`);
+        await press('Enter');
+        await until(window, `${settingsButton}.getAttribute('aria-expanded') === 'false'`);
+      }
+    }
+    assert.equal(visited.size, 3, `Tab reaches the home controls at ${width} × ${height}`);
+    if (narrow) assert.deepEqual([...visited], ['launch', 'account', 'settings']);
+  }
+
+  await run(`${launchButton}.focus()`);
+  await press('Enter');
+  const launchTask = "(await window.oucl.listTasks({ limit: 20 })).data?.items.find(item => item.kind === 'launch')";
+  await until(window, launchTask);
+  console.log('SMOKE_STANDARD_HOME_LAYOUT_AND_KEYBOARD_PASS');
+  return run(`(async () => (${launchTask}).taskId)()`);
+}
+
 async function verifyVanilla(window) {
   const run = script => window.webContents.executeJavaScript(script);
   const choose = dialog.showOpenDialog;
@@ -212,11 +318,16 @@ async function verifyVanilla(window) {
   const instance = listed.data.items.find(item => item.instanceId === instanceId);
   assert.equal(instance.state, 'ready');
   minecraft.blockNetwork();
-  const launch = await run(`window.oucl.launchGame(crypto.randomUUID(), ${JSON.stringify({
-    instanceId, accountId, expectedRevision: instance.revision,
-  })})`);
-  assert.ok(launch.ok, JSON.stringify(launch));
-  const { sessionId } = (await taskResult(window, launch.data.taskId)).result;
+  let launchTaskId;
+  if (edition.id === 'standard') launchTaskId = await verifyHomeLaunch(window, instance, accountId);
+  else {
+    const launch = await run(`window.oucl.launchGame(crypto.randomUUID(), ${JSON.stringify({
+      instanceId, accountId, expectedRevision: instance.revision,
+    })})`);
+    assert.ok(launch.ok, JSON.stringify(launch));
+    launchTaskId = launch.data.taskId;
+  }
+  const { sessionId } = (await taskResult(window, launchTaskId)).result;
   const running = await run(`window.oucl.getSession(${JSON.stringify(sessionId)})`);
   assert.equal(running.data.state, 'running');
   const stop = await run(`window.oucl.stopGame(crypto.randomUUID(), ${JSON.stringify({ sessionId, mode: 'force', confirmed: true })})`);
@@ -255,7 +366,8 @@ async function verifyRestart(window) {
       fixedPack: !!document.querySelector('[data-plugin="oucl.fixed-pack-preview"]'),
     };
   })()`);
-  assert.equal(result.accounts.data.items[0].gameName, 'OUCL_Smoke');
+  assert.equal(result.accounts.data.items[0].displayName, offlineProfile.displayName);
+  assert.equal(result.accounts.data.items[0].gameName, offlineProfile.gameName);
   assert.equal(result.tools, fullEdition);
   assert.equal(result.fixedPack, false);
   assert.equal(channels.has('packs:inspectFixed'), false);
@@ -295,6 +407,13 @@ async function run(window) {
       return { connected: !!document.querySelector('[data-status="connected"]'), bridgeKeys: Object.keys(window.oucl), nodeAbsent: typeof require === 'undefined' && typeof process === 'undefined', result };
     })()`);
     assert.ok(renderer.connected);
+    if (selection) {
+      await selection.verify(window, until);
+      console.log('SMOKE_LAUNCH_SELECTION_PASS', process.env.OUCL_SMOKE_SELECTION);
+      clearTimeout(timeout);
+      app.quit();
+      return;
+    }
     const expectedKeys = JSON.parse(process.env.OUCL_SMOKE_BRIDGE_KEYS);
     assert.ok(expectedKeys.includes('handshake'));
     assert.deepEqual([...renderer.bridgeKeys].sort(), expectedKeys.sort());
@@ -351,15 +470,7 @@ async function run(window) {
       assert.equal(channels.has('desktop:deleteDraft'), false);
       assert.ok((await toggle(window, 'oucl.forum', true)).ok);
     }
-    await window.webContents.executeJavaScript(`(async () => {
-      document.querySelector('.account-chooser .text-button').click(); await new Promise(resolve=>setTimeout(resolve,80));
-      const fields = document.querySelectorAll('.account-form input');
-      for (const [index,value] of ['Smoke member','OUCL_Smoke'].entries()) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(fields[index],value); fields[index].dispatchEvent(new Event('input',{bubbles:true})); }
-      await new Promise(resolve=>setTimeout(resolve,100)); document.querySelector('.account-form button[type=submit]').click();
-      const deadline=Date.now()+3000; while(!document.querySelector('select[aria-label="选择离线账户"] option')?.textContent.includes('OUCL_Smoke') && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,30));
-    })()`);
-    const accounts = await window.webContents.executeJavaScript('window.oucl.listAccounts()');
-    assert.equal(accounts.ok, true); assert.equal(accounts.data.items.length, 1); assert.equal(accounts.data.items[0].gameName, 'OUCL_Smoke'); assert.equal('uuid' in accounts.data.items[0], false);
+    await verifyOfflineAccount(window);
     const roots = await window.webContents.executeJavaScript('window.oucl.listRoots()');
     assert.equal(roots.ok, true); assert.deepEqual(roots.data.items, []);
     const chooseButton = await window.webContents.executeJavaScript('!!document.querySelector(".root-settings button")');
