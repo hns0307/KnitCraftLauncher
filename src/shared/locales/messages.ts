@@ -61,6 +61,7 @@ export const MESSAGES = {
   packInspectOverride: '客户端配置覆盖', packInspectIsolation: '导入时需要隔离',
   taskCenterTitle: '任务记录', taskLoadedActive: '已载入活动记录', taskRecoveryCount: '待处理恢复', taskLoadedHistory: '已载入历史',
   taskCountsHint: '数量来自最近读取的任务记录；任务状态可能仍在变化。', taskListPartial: '活动或恢复列表尚未完整，请继续载入或重新查询。',
+  taskListEmpty: '暂无任务记录。',
   taskRefresh: '重新查询列表', taskShowMore: '显示更多已载入记录', taskLoadPending: '继续载入活动与恢复记录',
   taskHistoryBrowsing: '浏览历史期间保留当前分页；要获取新列表，请选择“重新查询列表”。',
   taskHistoryRestarted: '历史分页已过期，已从第一页重新读取；可以继续载入。',

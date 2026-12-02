@@ -790,3 +790,7 @@ N5/N6 真实接入维持搁置。当前无其他已批准且未完成的独立�
 ## 2026-12-02 · KnitCraftLauncher 首页启动选择恢复
 
 离线 Electron 45 回归验证通过。覆盖两个离线档案、同一游戏目录下的两个实例夹具、完整退出重开、列表换序、原选择不可用时阻止启动及重选后恢复启动。Windows 验证见 PR 的工程检查。[Issue #2](https://github.com/hns0307/KnitCraftLauncher/issues/2) · [PR #14](https://github.com/hns0307/KnitCraftLauncher/pull/14)
+
+## 2026-12-02 · KnitCraftLauncher 实例概览的任务中心入口
+
+实例概览直接进入独立任务页，焦点移至任务标题。标准版 Electron 45 渲染夹具在 1180 × 820 和 720 × 520 窗口验证鼠标、键盘、任务列表与空状态。离线冒烟覆盖首条任务的可见性与标题焦点。 [Issue #5](https://github.com/hns0307/KnitCraftLauncher/issues/5) · [PR #18](https://github.com/hns0307/KnitCraftLauncher/pull/18)

@@ -350,6 +350,7 @@ async function verifyVanilla(window) {
     await run("document.querySelector('[data-plugin-recovery]').click()");
     await until(window, "!document.querySelector('.campus-topbar') && " + task);
   }
+  await require('./smoke-task-center.cjs')(window, instanceId, until);
   assert.equal(minecraft.deniedRequests(), 0);
   await writeFile(path.join(process.env.OUCL_SMOKE_PROFILE, 'smoke-game.json'), JSON.stringify({
     rootId: root.rootId, instanceId, accountId, taskId: install.data.taskId, sessionId,
