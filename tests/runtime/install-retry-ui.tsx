@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { catalogFailure } from '../../src/shared/contracts/catalog.js';
 import { instanceFailure } from '../../src/shared/contracts/instances.js';
 import type { InstancePayloads, InstallStage, TaskSnapshot } from '../../src/shared/contracts/instances.js';
+import { loaderFailure } from '../../src/shared/contracts/loaders.js';
 import { installAlternativeLabel, MESSAGES } from '../../src/shared/locales/messages.js';
 import { InstallPanel } from '../../src/ui/InstallPanel.js';
 import { TaskCenter } from '../../src/ui/TaskCenter.js';
@@ -44,6 +45,7 @@ export async function verifyInstallRetry(): Promise<void> {
   const staleJava25 = holdResponse();
   let java25Checks = 0;
   let java17Checks = 0;
+  let failLoaderCatalog = false;
 
   function snapshot(taskId: string): TaskSnapshot {
     const task = tasks.get(taskId);
@@ -77,6 +79,7 @@ export async function verifyInstallRetry(): Promise<void> {
     },
     loaderVersions: async ({ minecraftVersion, loader }) => {
       check(minecraftVersion === '1.20.1' && loader === 'fabric', 'Only an eligible combination should query a loader catalog');
+      if (failLoaderCatalog) return loaderFailure<'loaders:versions'>(crypto.randomUUID(), 'NETWORK_FAILED', crypto.randomUUID());
       return success({ items: [{ loaderVersion: '0.16.14', stable: true, support: 'unverified' as const }] });
     },
     createInstance: async (requestId, input) => {
@@ -149,12 +152,35 @@ export async function verifyInstallRetry(): Promise<void> {
   await waitFor(() => !submit().disabled && formText().includes('官方元数据要求 Java 17。') && formText().includes(MESSAGES.installVanillaCompatible),
     'Minecraft 1.20.1 vanilla did not become installable after retry');
 
-  chooseLoader('neoforge');
-  await waitFor(() => formText().includes(MESSAGES.loaderVersionUnsupported), 'A loader outside the Minecraft matrix should explain the mismatch');
-  check(submit().disabled && !!formButton(installAlternativeLabel('1.21.1', 'NeoForge')), 'NeoForge must offer its supported Minecraft version');
+  async function chooseUnsupportedNeoForge(): Promise<void> {
+    chooseLoader('neoforge');
+    await waitFor(() => formText().includes(MESSAGES.loaderVersionUnsupported), 'NeoForge 1.20.1 should show the incompatibility message');
+    check(submit().disabled && !!formButton(installAlternativeLabel('1.21.1', 'NeoForge')), 'NeoForge must offer its supported Minecraft version');
+    check(!formText().includes(MESSAGES.installVanillaCompatible) && !formText().includes(MESSAGES.installLoaderCompatible),
+      'The incompatible combination still shows feedback for the previous loader');
+  }
+
+  async function chooseVanilla(): Promise<void> {
+    chooseLoader('vanilla');
+    await waitFor(() => !submit().disabled, 'Vanilla should allow confirmation after switching loaders');
+    check(formText().includes(MESSAGES.installVanillaCompatible) && !formText().includes(MESSAGES.loaderVersionUnsupported)
+      && !document.querySelector('.install-confirm [role="alert"]'), 'Vanilla still shows feedback for the previous loader');
+  }
+
+  await chooseUnsupportedNeoForge();
+  await chooseVanilla();
+  await chooseUnsupportedNeoForge();
   chooseLoader('fabric');
   await waitFor(() => !submit().disabled && formText().includes(MESSAGES.installLoaderCompatible), 'A compatible loader from the catalog did not become installable');
-  chooseLoader('vanilla');
+  check(!formText().includes(MESSAGES.loaderVersionUnsupported), 'Fabric still shows the previous incompatibility message');
+  await chooseUnsupportedNeoForge();
+  await chooseVanilla();
+
+  failLoaderCatalog = true;
+  chooseLoader('fabric');
+  await waitFor(() => formText().includes(MESSAGES.resourceNetworkFailed), 'A failed Fabric catalog request should show its error');
+  check(submit().disabled, 'A failed loader catalog must block confirmation');
+  await chooseVanilla();
 
   versionButton('26.1')!.click();
   await waitFor(() => java25Checks === 2 && submit().disabled, 'Changing version must immediately discard the completed Java check');
