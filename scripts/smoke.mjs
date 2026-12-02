@@ -101,6 +101,11 @@ try {
     await smoke('clean');
   }
   await smoke('restart');
+  if (edition.id === 'standard' && environment.OUCL_SMOKE_OFFLINE === '1') {
+    for (const selection of ['choose', 'restore', 'reordered', 'not-ready', 'missing-account', 'missing-instance']) {
+      await run(electron, [...flags, path.resolve('scripts/electron-smoke.cjs')], { ...environment, OUCL_SMOKE_SELECTION: selection });
+    }
+  }
 } finally {
   if (games) await rm(games, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   if (relocatedParent) await rm(relocatedParent, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

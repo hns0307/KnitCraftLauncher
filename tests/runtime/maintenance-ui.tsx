@@ -107,7 +107,14 @@ export async function verifyMaintenance() {
   check(element<HTMLSelectElement>('.account-chooser select').value === online && element<HTMLButtonElement>('.launch-controls .primary').disabled, 'Identity changed on timeout');
   onlineTimeout = false; await recheck(); await until(() => !element<HTMLButtonElement>('.launch-controls .primary').disabled, 'Identity did not recover');
   check(useLauncher.getState().accountId === online, 'Online role lost');
-  signedOut = true; await recheck(); await until(() => useLauncher.getState().accountId === offline, 'Confirmed sign-out');
+  signedOut = true;
+  await recheck();
+  await until(() => element('.account-chooser').textContent?.includes(m.selectedAccountUnavailable), 'Missing sign-out notice');
+  const accountSelect = element<HTMLSelectElement>('.account-chooser select');
+  check(accountSelect.value === '' && element<HTMLButtonElement>('.launch-controls .primary').disabled, 'Sign-out silently selected another account');
+  edit(accountSelect, offline);
+  await until(() => useLauncher.getState().accountId === offline && !element<HTMLButtonElement>('.launch-controls .primary').disabled,
+    'Explicit account reselection did not restore launch');
 
   top('tools'); await tools(m.uiAccountCenter); await button('.online-accounts button', m.microsoftSignIn);
   await tools(m.uiSkinCenter); await tools(m.uiAccountCenter);
