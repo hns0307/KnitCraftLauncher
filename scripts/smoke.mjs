@@ -10,10 +10,25 @@ import { bridgeMethods } from './smoke-bridge.mjs';
 
 const profile = await mkdtemp(path.join(tmpdir(), 'oucl-smoke-'));
 let games;
+let relocatedParent;
 async function run(executable, args, env) {
   const child = spawn(executable, args, { stdio: 'inherit', windowsHide: true, env });
   const [code, signal] = await once(child, 'exit');
   if (code !== 0) throw new Error(path.basename(executable) + ' exited with ' + (code ?? signal));
+}
+async function movePortableFixture(source, destination) {
+  if (path.parse(source).root.toLowerCase() === path.parse(destination).root.toLowerCase()) {
+    await rename(source, destination);
+    console.log('SMOKE_PORTABLE_RELOCATION_SAME_VOLUME');
+    return;
+  }
+  // Preserve NTFS junctions and symlinks with their original targets to exercise link repair.
+  const child = spawn('robocopy.exe', [source, destination, '/E', '/SJ', '/SL', '/R:0', '/W:0', '/NFL', '/NDL'],
+    { stdio: 'inherit', windowsHide: true });
+  const [code, signal] = await once(child, 'exit');
+  if (code === null || code >= 8) throw new Error('Robocopy exited with ' + (code ?? signal));
+  await rm(source, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  console.log('SMOKE_PORTABLE_RELOCATION_CROSS_VOLUME', path.parse(source).root, path.parse(destination).root);
 }
 try {
   await generatePluginTypes();
@@ -40,8 +55,16 @@ try {
     await mkdir(classes);
     await writeFile(source, [
       'package net.minecraft.client.main;',
+      'import java.nio.file.Files;',
+      'import java.nio.file.Path;',
       'public final class Main {',
-      '  public static void main(String[] args) throws InterruptedException {',
+      '  public static void main(String[] args) throws Exception {',
+      '    for (int i = 0; i + 1 < args.length; i++) {',
+      '      if (!args[i].equals("--gameDir")) continue;',
+      '      Path game = Path.of(args[i + 1]);',
+      '      Path save = game.resolve("saves/SmokeWorld/level.dat");',
+      '      if (Files.isRegularFile(save)) Files.copy(save, game.resolve("smoke-save-opened.dat"));',
+      '    }',
       '    System.out.println("OUCL_LOCAL_JVM_FIXTURE");',
       '    Thread.sleep(60000);',
       '  }',
@@ -54,7 +77,10 @@ try {
   const smoke = mode => run(electron, [...flags, path.resolve('scripts/electron-smoke.cjs')], { ...environment, OUCL_SMOKE_MODE: mode });
   if (javaHome && product.edition === 'standard') {
     const portable = path.join(profile, 'portable');
-    const moved = path.join(profile, 'portable moved');
+    const secondVolume = [process.env.RUNNER_TEMP, process.env.LOCALAPPDATA].find(directory => directory && path.isAbsolute(directory)
+      && path.parse(directory).root.toLowerCase() !== path.parse(portable).root.toLowerCase());
+    if (secondVolume) relocatedParent = await mkdtemp(path.join(secondVolume, 'oucl-smoke-'));
+    const moved = path.join(relocatedParent ?? profile, 'portable moved');
     const profilePath = path.join(product.runtimeDirectory, 'oucl-smoke-profile');
     environment.OUCL_SMOKE_PORTABLE = '1';
     environment.OUCL_SMOKE_PROFILE = path.join(portable, profilePath);
@@ -62,7 +88,7 @@ try {
     await mkdir(environment.OUCL_SMOKE_PROFILE, { recursive: true });
     await mkdir(environment.OUCL_SMOKE_GAMES, { recursive: true });
     await smoke('clean');
-    await rename(portable, moved);
+    await movePortableFixture(portable, moved);
     environment.OUCL_PORTABLE_ROOT = moved;
     environment.OUCL_SMOKE_PROFILE = path.join(moved, profilePath);
     environment.OUCL_SMOKE_GAMES = path.join(moved, product.gameDirectory);
@@ -77,5 +103,6 @@ try {
   await smoke('restart');
 } finally {
   if (games) await rm(games, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  if (relocatedParent) await rm(relocatedParent, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

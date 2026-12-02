@@ -2,7 +2,7 @@ const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const { seedSave, verifyRelocation, verifySave } = require('./portable-relocation-fixture.cjs');
+const { seedSave, verifyGameReadSave, verifyRelocation, verifySave } = require('./portable-relocation-fixture.cjs');
 
 app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('disable-background-networking');
@@ -284,6 +284,7 @@ async function verifyRestart(window) {
       })})`);
       assert.ok(launch.ok, JSON.stringify(launch));
       const { sessionId } = (await taskResult(window, launch.data.taskId)).result;
+      await verifyGameReadSave(persisted);
       const stop = await run(`window.oucl.stopGame(crypto.randomUUID(), ${JSON.stringify({ sessionId, mode: 'force', confirmed: true })})`);
       assert.ok(stop.ok, JSON.stringify(stop));
       await taskResult(window, stop.data.taskId);

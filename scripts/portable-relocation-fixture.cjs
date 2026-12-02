@@ -1,5 +1,6 @@
 const { dialog, shell } = require('electron');
 const { mkdir, readFile, realpath, writeFile } = require('node:fs/promises');
+const { setTimeout: delay } = require('node:timers/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 
@@ -23,6 +24,20 @@ async function verifySave(window, instance) {
     assert.equal(opened, await realpath(path.join(instanceFolder(instance), 'saves')));
     assert.equal(await readFile(path.join(opened, 'SmokeWorld', 'level.dat'), 'utf8'), saveData);
   } finally { shell.openPath = original; }
+}
+
+async function verifyGameReadSave(instance) {
+  const opened = path.join(instanceFolder(instance), 'smoke-save-opened.dat');
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    try {
+      if (await readFile(opened, 'utf8') === saveData) return;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    await delay(50);
+  }
+  assert.fail('The restarted JVM did not read the original save');
 }
 
 async function verifyRelocation(window, until) {
@@ -72,4 +87,4 @@ async function verifyRelocation(window, until) {
   } finally { dialog.showOpenDialog = showOpenDialog; }
 }
 
-module.exports = { seedSave, verifyRelocation, verifySave };
+module.exports = { seedSave, verifyGameReadSave, verifyRelocation, verifySave };

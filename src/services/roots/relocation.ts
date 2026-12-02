@@ -76,7 +76,7 @@ export async function planRootRelocation(records: LibraryRecords, previous: Inst
       const target = receipt.mode === 'copy' ? file : path.join(store, 'objects', 'sha256', object.digest.slice(0, 2), object.digest);
       await guardDirectory(path.dirname(target));
       const info = await lstat(target);
-      if (!info.isFile() || info.isSymbolicLink() || info.size !== object.size) mismatch();
+      if (!info.isFile() || info.isSymbolicLink() || info.size !== object.size || (receipt.mode === 'copy' && info.nlink !== 1)) mismatch();
       if (receipt.mode === 'symlink') await inspect(file, target, 'file');
     }
   }
