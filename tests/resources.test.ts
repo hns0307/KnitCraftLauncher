@@ -153,8 +153,10 @@ test('an interrupted download retries the original file only when the private pu
 test('verified library ZIPs reach only the chosen isolated instance and the source remains reusable', async () => fixture(async (storage, root) => {
   const dataDirectory = path.join(root, 'games'); const instanceId = randomUUID();
   const instance = modReadyInstance(projectRoot, instanceId);
-  const indexHash = createHash('sha1').update(instance.metadata!.assetIndexBody).digest('hex');
-  instance.receipts!.push({ area: 'assets', path: 'indexes/5.json', artifactId: 'sha1-' + indexHash, mode: 'copy' });
+  const indexBody = instance.metadata!.assetIndexBody;
+  const indexId = 'sha1-' + createHash('sha1').update(indexBody).digest('hex');
+  instance.objects![indexId] = { digest: createHash('sha256').update(indexBody).digest('hex'), size: Buffer.byteLength(indexBody), sourceKey: 'd'.repeat(64) };
+  instance.receipts!.push({ area: 'assets', path: 'indexes/5.json', artifactId: indexId, mode: 'copy' });
   await storage.writeInstance(instanceId, 0, instance);
   const directory = instanceGameLayout(dataDirectory, instance.summary, restoreInstallMetadata(instance)).gameDirectory;
   await mkdir(directory, { recursive: true });
