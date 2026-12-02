@@ -20,13 +20,9 @@ export function PlayerLaunchPanel({ avatar = true }: { avatar?: boolean }) {
       <span className="tag">{account?.kind === 'microsoft' ? MESSAGES.uiMicrosoft : account?.kind === 'yggdrasil' ? MESSAGES.uiYggdrasil : MESSAGES.uiOffline}</span></div>
     {avatar && <div className="avatar-stage"><Avatar /><div className="avatar-grid" /></div>}
     <div className="player-name"><h2>{account?.displayName ?? MESSAGES.uiGuest}</h2><span>{account?.gameName ?? MESSAGES.uiChooseProfile}</span></div>
-    <div tabIndex={-1} className="accounts-focus">
-      <AccountsPanel enabled={has('accounts.v1')} {...(has('accounts.online.v1') ? { onManage: () => openTool('oucl.accounts-online.center') } : {})} />
-    </div>
-    {instance?.state === 'ready'
-      ? <LaunchControls key={`${state.rootId}:${instance.instanceId}`} instance={instance}
-        accountId={account?.ready ? account.accountId : undefined} current={overviewSession(instance.instanceId, sessions)} />
-      : <button className="primary" disabled>{MESSAGES.launchGame}</button>}
+    <AccountsPanel enabled={has('accounts.v1')} {...(has('accounts.online.v1') ? { onManage: () => openTool('oucl.accounts-online.center') } : {})} />
+    {instance?.state === 'ready' && <LaunchControls key={`${state.rootId}:${instance.instanceId}`} instance={instance}
+      accountId={account?.ready ? account.accountId : undefined} current={overviewSession(instance.instanceId, sessions)} />}
   </aside>;
 }
 
@@ -44,9 +40,13 @@ export function InstanceLaunchPanel() {
       <div className="instance-facts"><span><small>{MESSAGES.uiGameVersion}</small><strong>{instance.mcVersionId}</strong></span></div>
       <PluginSlot name="home.instance" />
     </> : !has('instances.v1') ? <p role="status">{status === 'connecting' ? MESSAGES.connecting : MESSAGES.rootsUnavailable}</p>
-      : <div className="empty-state"><h3>{MESSAGES.uiStartHere}</h3><p>{MESSAGES.uiFirstInstall}</p>
-        <button onClick={() => { state.setPage(state.rootId ? 'downloads' : 'settings'); }}>
-          {state.rootId ? MESSAGES.uiInstallGame : MESSAGES.chooseStorage}</button></div>}
+      : state.rootId && !state.instancesComplete ? <p role="status">{MESSAGES[state.gameListError ?? 'instancesPartial']}</p>
+      : <div className="empty-state">
+        <h3>{MESSAGES.uiStartHere}</h3><p>{MESSAGES[state.rootId ? 'uiFirstInstall' : 'chooseRootFirst']}</p>
+        {state.rootId
+          ? <button disabled={!has('catalog.v1')} onClick={state.openMinecraftDownloads}>{MESSAGES.uiInstallMinecraft}</button>
+          : <button onClick={() => { state.setPage('settings'); }}>{MESSAGES.chooseStorage}</button>}
+      </div>}
   </section>;
 }
 

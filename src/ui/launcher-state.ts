@@ -12,7 +12,8 @@ import { rendererTaskReads, TaskQuerySession } from './task-query.js';
 
 export type Page = string;
 interface LauncherState {
-  page: Page; setPage(page: Page): void; rootId: string | undefined; setRoot(rootId: string | undefined): void;
+  page: Page; setPage(page: Page): void; openMinecraftDownloads(): void;
+  rootId: string | undefined; setRoot(rootId: string | undefined): void;
   roots: RootSummary[]; rootError: MessageKey | undefined; refreshRoots(): Promise<void>;
   identityProviders: { microsoft: boolean; yggdrasil: boolean } | undefined;
   profileError: MessageKey | undefined; accounts: LauncherAccount[]; accountId: string | undefined; selectAccount(id: string | undefined): void;
@@ -32,7 +33,12 @@ const pendingTaskReads = new Set<string>();
 let current: { rootId: string; session: TaskQuerySession; busy: boolean; generation: number } | undefined;
 /** Shared renderer projections survive navigation. IO remains behind the narrow preload bridge. */
 export const useLauncher = create<LauncherState>((set, get) => ({
-  page: 'home', setPage: page => { set({ page }); }, rootId: undefined,
+  page: 'home', setPage: page => { set({ page }); },
+  openMinecraftDownloads: () => {
+    window.dispatchEvent(new Event('oucl:vanilla-downloads'));
+    set({ page: 'downloads' });
+  },
+  rootId: undefined,
   setRoot: rootId => { if (rootId !== get().rootId) {
     const prior = get();
     if (prior.rootId && prior.instanceId) selectedInstances.set(prior.rootId, prior.instanceId);

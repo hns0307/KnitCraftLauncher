@@ -40,9 +40,10 @@ function ExecutionFixture() {
   return <main style={{ padding: 24, maxWidth: 1100, margin: '0 auto', minWidth: 0 }}>
     <h1>OUCL 本地 UI 验证夹具</h1><p>真实 React 组件；合成实例、会话与任务；未连接玩家目录、生产服务或网络。</p>
     <output id="fixture-actions">{actions.join(',')}</output>
-    <FirstRunGuide enabled settings={{ revision: 1, memoryMiB: 2048, isolationDefault: true, theme: 'system' }}
-      rootId={undefined} accounts={[]} accountId={undefined} error={undefined}
-      onOpenSettings={() => { action('settings'); }} onOpenAccounts={() => { action('accounts'); }} onRetry={async () => { action('retry'); }} />
+    <FirstRunGuide enabled installEnabled settings={{ revision: 1, memoryMiB: 2048, isolationDefault: true, theme: 'system' }}
+      rootId={undefined} accounts={[]} accountId={undefined} instances={[]} instancesComplete={false} error={undefined}
+      onOpenSettings={() => { action('settings'); }} onOpenAccounts={() => { action('accounts'); }}
+      onOpenInstall={() => { action('install'); }} onRetry={async () => { action('retry'); }} />
     <section className="panel selected-instance" id="fixture-instance"><h2>合成隔离实例 · 1.20.1</h2>
       <button id="fixture-switch-instance" onClick={() => {
         if (!releaseFirstRead) throw new Error('FIRST_READ_NOT_STARTED');
