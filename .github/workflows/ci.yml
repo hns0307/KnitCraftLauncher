@@ -72,13 +72,30 @@ jobs:
       - name: Check desktop maintenance flows and the offline app
         env:
           OUCL_SMOKE_OFFLINE: '1'
-          OUCL_SMOKE_REPORT_DIRECTORY: ${{ runner.temp }}/oucl-smoke
+          OUCL_SMOKE_REPORT_DIRECTORY: ${{ runner.temp }}/oucl-smoke-campus
         run: |
           node scripts/renderer-fixture.mjs maintenance
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/renderer-fixture.mjs plugins
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not $env:JAVA_HOME_17_X64) { throw 'The offline fixture needs the runner JDK 17.' }
+          $env:OUCL_SMOKE_JAVA_HOME = $env:JAVA_HOME_17_X64
           pnpm smoke
-      - name: Build the Windows EXE
+      - name: Build the campus Windows EXE
         run: pnpm package:exe
+      - name: Verify and package the minimal edition
+        env:
+          OUCL_EDITION: minimal
+          OUCL_BUILD_ROOT: ${{ runner.temp }}/oucl-minimal-dist
+          OUCL_SMOKE_OFFLINE: '1'
+          OUCL_SMOKE_REPORT_DIRECTORY: ${{ runner.temp }}/oucl-smoke-minimal
+        run: |
+          $env:OUCL_SMOKE_JAVA_HOME = $env:JAVA_HOME_17_X64
+          pnpm build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm package:exe
 
   dependency-audit:
     runs-on: windows-latest

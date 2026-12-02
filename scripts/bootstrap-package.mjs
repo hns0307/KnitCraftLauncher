@@ -7,7 +7,8 @@ import { packageRoot, runtimeNotices } from './runtime-notices.mjs';
 if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('WINDOWS_X64_REQUIRED');
 const meta = JSON.parse(await readFile('package.json', 'utf8'));
 if (!/^\d+\.\d+\.\d+$/.test(meta.version)) throw new Error('INVALID_VERSION');
-const tag = process.env.OUCL_BUILD_TAG ?? '';
+const edition = process.env.OUCL_EDITION ?? 'campus';
+const tag = process.env.OUCL_BUILD_TAG ?? (edition === 'minimal' ? 'minimal' : '');
 if (tag && !/^[a-z][a-z0-9-]{0,39}$/.test(tag)) throw new Error('INVALID_BUILD_TAG');
 const artifactVersion = `${meta.version}${tag ? `-${tag}` : ''}`;
 const work = path.resolve('.test-build', `bootstrap-${meta.version}-${Date.now()}`); await mkdir(work, { recursive: true });
@@ -51,7 +52,7 @@ run(compiler, ['/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/utf
   '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll',
   `/resource:${path.join(work, 'configuration')},configuration`, `/resource:${path.join(work, 'app.manifest')},app-manifest`,
   `/resource:${path.join(work, 'runtime.manifest')},runtime-manifest`, `/resource:${path.join(work, 'app.zip')},application`, path.resolve('bootstrap/Launcher.cs')]);
-const report = { version: meta.version, output, bytes: (await stat(output)).size, sha256: createHash('sha256').update(await readFile(output)).digest('hex'), electron: version, runtimeChecksum: checksum, appHash };
+const report = { version: meta.version, edition, output, bytes: (await stat(output)).size, sha256: createHash('sha256').update(await readFile(output)).digest('hex'), electron: version, runtimeChecksum: checksum, appHash };
 const evidence = `docs/validation/BOOTSTRAP-${artifactVersion}`;
 await mkdir(evidence, { recursive: true });
 await writeFile(path.join(evidence, 'package.json'), JSON.stringify(report, null, 2)); console.log(JSON.stringify(report, null, 2));

@@ -1,4 +1,4 @@
-import { ipcRenderer } from 'electron';
+import type { PreloadTransport } from './plugin-bridges.js';
 import { instanceFailure } from '../shared/contracts/instances.js';
 import { isTargetQuery, isTargetResult, TARGET_CHANNEL } from '../shared/contracts/task-targets.js';
 import type { TargetBridge, TargetCode, TargetResult } from '../shared/contracts/task-targets.js';
@@ -9,7 +9,7 @@ function failure(requestId: string, code: TargetCode): TargetResult {
   return { ...result, error: { ...result.error, code } };
 }
 /** Exposes a fixed, read-only target query with a bounded observation deadline. */
-export function createTargetBridge(): TargetBridge {
+export function createTargetBridge(ipcRenderer: PreloadTransport): TargetBridge {
   return { async listInstanceTaskTargets(payload) {
     const requestId = crypto.randomUUID();
     if (!isTargetQuery(payload)) return failure(requestId, 'INVALID_ARGUMENT');

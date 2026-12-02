@@ -1,8 +1,8 @@
-import { ipcRenderer } from 'electron';
+import type { PreloadTransport } from './plugin-bridges.js';
 import { isSkinPayload, isSkinResult, skinFailure } from '../shared/contracts/skin.js';
 import type { SkinBridge, SkinChannel, SkinPayload, SkinResult } from '../shared/contracts/skin.js';
 
-async function invoke<C extends SkinChannel>(channel: C, payload: SkinPayload[C]): Promise<SkinResult<C>> {
+async function invoke<C extends SkinChannel>(ipcRenderer: PreloadTransport, channel: C, payload: SkinPayload[C]): Promise<SkinResult<C>> {
   const requestId = globalThis.crypto.randomUUID();
   if (!isSkinPayload(payload, channel)) return skinFailure(requestId, 'INVALID_ARGUMENT', requestId);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -17,18 +17,18 @@ async function invoke<C extends SkinChannel>(channel: C, payload: SkinPayload[C]
 }
 
 /** Exposes only the skin operations that own validated provider or role IDs. */
-export function createSkinBridge(): SkinBridge {
+export function createSkinBridge(ipcRenderer: PreloadTransport): SkinBridge {
   return {
-    skinList: () => invoke('skin:list', {}),
-    skinDiscover: url => invoke('skin:discover', { url }),
-    skinAddProvider: discoveryId => invoke('skin:addProvider', { discoveryId }),
-    skinRemoveProvider: providerId => invoke('skin:removeProvider', { providerId }),
-    skinLogin: input => invoke('skin:login', input),
-    skinSelectRole: (loginId, roleUuid) => invoke('skin:selectRole', { loginId, roleUuid }),
-    skinCancelLogin: loginId => invoke('skin:cancelLogin', { loginId }),
-    skinLogout: accountId => invoke('skin:logout', { accountId }),
-    skinPreview: accountId => invoke('skin:preview', { accountId }),
-    skinUpload: input => invoke('skin:upload', input),
-    skinOpenSite: providerId => invoke('skin:openSite', { providerId }),
+    skinList: () => invoke(ipcRenderer, 'skin:list', {}),
+    skinDiscover: url => invoke(ipcRenderer, 'skin:discover', { url }),
+    skinAddProvider: discoveryId => invoke(ipcRenderer, 'skin:addProvider', { discoveryId }),
+    skinRemoveProvider: providerId => invoke(ipcRenderer, 'skin:removeProvider', { providerId }),
+    skinLogin: input => invoke(ipcRenderer, 'skin:login', input),
+    skinSelectRole: (loginId, roleUuid) => invoke(ipcRenderer, 'skin:selectRole', { loginId, roleUuid }),
+    skinCancelLogin: loginId => invoke(ipcRenderer, 'skin:cancelLogin', { loginId }),
+    skinLogout: accountId => invoke(ipcRenderer, 'skin:logout', { accountId }),
+    skinPreview: accountId => invoke(ipcRenderer, 'skin:preview', { accountId }),
+    skinUpload: input => invoke(ipcRenderer, 'skin:upload', input),
+    skinOpenSite: providerId => invoke(ipcRenderer, 'skin:openSite', { providerId }),
   };
 }

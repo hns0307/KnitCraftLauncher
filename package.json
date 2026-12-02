@@ -10,7 +10,7 @@
     "node": ">=24.21.0 <25"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node scripts/plugin-catalog.mjs && tsc --noEmit",
     "lint": "eslint src tests scripts vite.config.ts",
     "test": "node scripts/test.mjs",
     "test:spikes": "node --test spikes/phase0-local/storage.test.mjs spikes/phase0-local/trust.test.mjs spikes/phase0-local/recovery.test.mjs spikes/phase0-local/cross-volume.test.mjs spikes/phase0-local/lease.test.mjs",

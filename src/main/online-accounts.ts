@@ -1,11 +1,11 @@
 
-import { ipcMain, nativeImage } from 'electron';
-import type { IpcMainInvokeEvent } from 'electron';
+import { nativeImage } from 'electron';
+import type { PluginContext } from './plugin-host.js';
+import type { MainServices } from './plugin-services.js';
 import { randomUUID } from 'node:crypto';
 import { exactObject, UUID_PATTERN } from '../shared/contracts/handshake.js';
 import { isOnlineAccountsAction, isOnlineAccountsData, ONLINE_ACCOUNTS_CHANNEL, onlineFailure } from '../shared/contracts/online-accounts.js';
 import type { OnlineAccountSummary, OnlineAccountsData } from '../shared/contracts/online-accounts.js';
-import type { MicrosoftAccounts } from '../services/auth/microsoft-accounts.js';
 import { MicrosoftError, officialTexture } from '../services/auth/microsoft-api.js';
 
 const MAX_PNG = 280 * 1024;
@@ -44,37 +44,37 @@ async function texture(url: string, fetcher: typeof fetch): Promise<string | und
 }
 
 /** Routes only trusted top-level launcher requests and returns public snapshots or sanitized texture bytes. */
-export function registerOnlineAccounts(trusted: (event: IpcMainInvokeEvent) => boolean, accounts: () => MicrosoftAccounts | undefined,
+export function registerOnlineAccounts(register: PluginContext['handle'], accounts: () => MainServices['microsoft'] | undefined,
   skinAccounts: () => Promise<OnlineAccountSummary[]>, fetcher: () => typeof fetch | undefined): void {
-  ipcMain.handle(ONLINE_ACCOUNTS_CHANNEL, async (event, input: unknown) => {
+  register(ONLINE_ACCOUNTS_CHANNEL, async (_event, input, trusted) => {
     const hasEnvelope = exactObject(input, ['contractVersion', 'requestId', 'action']);
     const requestId = hasEnvelope && typeof input.requestId === 'string' && UUID_PATTERN.test(input.requestId) ? input.requestId : randomUUID();
-    if (!trusted(event)) return onlineFailure(requestId, 'INVALID_SENDER');
+    if (!trusted()) return onlineFailure(requestId, 'INVALID_SENDER');
     if (hasEnvelope && typeof input.contractVersion === 'number' && input.contractVersion > 1) return onlineFailure(requestId, 'UNSUPPORTED_CONTRACT');
     if (!hasEnvelope || input.contractVersion !== 1 || input.requestId !== requestId || !isOnlineAccountsAction(input.action)) {
       return onlineFailure(requestId, 'INVALID_ARGUMENT');
     }
     const service = accounts();
-    if (!service) return onlineFailure(requestId, 'UNAVAILABLE');
     const action = input.action;
+    if (!service && action.kind !== 'list') return onlineFailure(requestId, 'UNCONFIGURED');
     try {
       let data: OnlineAccountsData;
       if (action.kind === 'textures' && 'accountId' in action) {
-        const profile = await service.profile(action.accountId);
+        const profile = await service?.profile(action.accountId);
         const network = fetcher();
         const [skin, cape] = profile && network
           ? await Promise.all([profile.skin && texture(profile.skin.url, network), profile.cape && texture(profile.cape, network)]) : [];
         data = { kind: 'textures', ...(skin ? { skin, model: profile?.skin?.model ?? 'classic' } : {}), ...(cape ? { cape } : {}) };
       } else {
-        if (action.kind === 'beginMicrosoft') await service.signIn();
-        else if (action.kind === 'cancelMicrosoft') service.cancelSignIn();
-        else if (action.kind === 'refreshMicrosoft' && 'accountId' in action) await service.updateAccount(action.accountId);
-        else if (action.kind === 'removeMicrosoft' && 'accountId' in action) await service.signOut(action.accountId);
-        const [microsoft, items] = await Promise.all([service.list(), skinAccounts()]);
-        data = { kind: 'accounts', microsoftConfigured: service.configured,
+        if (action.kind === 'beginMicrosoft') await service?.signIn();
+        else if (action.kind === 'cancelMicrosoft') service?.cancelSignIn();
+        else if (action.kind === 'refreshMicrosoft' && 'accountId' in action) await service?.updateAccount(action.accountId);
+        else if (action.kind === 'removeMicrosoft' && 'accountId' in action) await service?.signOut(action.accountId);
+        const [microsoft, items] = await Promise.all([service?.list() ?? [], skinAccounts()]);
+        data = { kind: 'accounts', microsoftConfigured: service?.configured ?? false,
           items: [...microsoft.map((item): OnlineAccountSummary => ({ ...item, kind: 'microsoft', displayName: item.gameName || 'Microsoft' })), ...items] };
       }
-      if (!trusted(event)) return onlineFailure(requestId, 'INVALID_SENDER');
+      if (!trusted()) return onlineFailure(requestId, 'INVALID_SENDER');
       return isOnlineAccountsData(data) ? { contractVersion: 1, requestId, ok: true, data } : onlineFailure(requestId, 'UNAVAILABLE');
     } catch (error) { return onlineFailure(requestId, error instanceof MicrosoftError ? error.code : 'UNAVAILABLE'); }
   });

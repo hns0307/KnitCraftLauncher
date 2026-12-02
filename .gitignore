@@ -6,3 +6,5 @@ dist/
 coverage/
 release/
 _tmp_*
+
+/src/plugins/generated/

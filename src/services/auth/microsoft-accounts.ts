@@ -86,6 +86,8 @@ export class MicrosoftAccounts {
     this.file = path.join(directory, 'microsoft-v1.json');
   }
 
+  hasActiveSignIn(): boolean { return this.signInSession !== undefined; }
+
   get configured(): boolean { return this.oauth.configured; }
 
   private read(): Promise<Map<string, SavedAccount>> {

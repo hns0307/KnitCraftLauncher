@@ -7,7 +7,8 @@ import { profileDispatcher } from '../src/ipc/profiles-adapter.js';
 import { ProfileService } from '../src/services/launch/profiles.js';
 import type { RecordEnvelope } from '../src/services/storage/records.js';
 import type { LaunchProfiles } from '../src/services/storage/launch-profiles.js';
-import { CAPABILITIES, isHandshakeResult } from '../src/shared/contracts/handshake.js';
+import { isHandshakeResult } from '../src/shared/contracts/handshake.js';
+import { CAPABILITIES } from '../src/plugins/generated/capabilities.js';
 
 const id = '00000000-0000-4000-8000-000000000001';
 test('profile schemas reject paths, unknown channels/fields, unsafe names and invalid settings', () => {

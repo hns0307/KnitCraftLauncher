@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { dialog, ipcMain, nativeImage, session, shell, WebContentsView, BrowserWindow } from 'electron';
-import type { IpcMainInvokeEvent, Session } from 'electron';
+import { dialog, nativeImage, session, shell, WebContentsView, BrowserWindow } from 'electron';
+import type { Session } from 'electron';
+import type { PluginContext } from './plugin-host.js';
 import { handleWebExtensions } from '../ipc/web-extensions.js';
 import type { WebEndpoint } from '../ipc/web-extensions.js';
 import { MAX_WEB_TABS, WEB_EXTENSIONS_CHANNEL, webFailure } from '../shared/contracts/web-extensions.js';
@@ -19,7 +20,7 @@ import { bookmarkUrl, BrowserDnsScreen, visibleUrl, websiteLabel, websiteRequest
 interface Options extends WebImportOptions {
   metadataDirectory: string;
   archiveWorker: string;
-  trustedSender(event: IpcMainInvokeEvent): boolean;
+  register: PluginContext['handle'];
 }
 
 interface Tab {
@@ -410,11 +411,11 @@ export async function registerElectronWebExtensions(options: Options): Promise<W
     owners.delete(id);
     if (pending) await pending.then(workspace => workspace.close(), () => {});
   }
-  ipcMain.handle(WEB_EXTENSIONS_CHANNEL, (event, input: unknown) => {
+  options.register(WEB_EXTENSIONS_CHANNEL, (event, input, authorized) => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     if (!owner || closed) return webFailure(randomUUID(), 'INVALID_SENDER');
     const id = event.sender.id;
-    const trusted = () => !closed && !owner.isDestroyed() && options.trustedSender(event);
+    const trusted = () => !closed && !owner.isDestroyed() && authorized();
     return handleWebExtensions(input, trusted, async () => {
       let pending = owners.get(id);
       if (!pending) {
@@ -437,7 +438,7 @@ export async function registerElectronWebExtensions(options: Options): Promise<W
     closeOwner,
     async close() {
       if (closed) return;
-      closed = true; ipcMain.removeHandler(WEB_EXTENSIONS_CHANNEL);
+      closed = true;
       await Promise.all([...owners.keys()].map(closeOwner));
     },
   };

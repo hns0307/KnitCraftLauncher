@@ -9,8 +9,8 @@ import './web-extensions.css';
 function volume(bytes: number): string { return `${(bytes / 1024 ** 2).toFixed(1)} MB`; }
 
 /** Local launcher controls. The actual site runs in a main-owned Chromium view. */
-export function WebExtensions({ enabled, instances, onSkinDraft }: {
-  enabled: boolean; instances: readonly InstanceSummary[]; onSkinDraft?: (png: Uint8Array) => void;
+export function WebExtensions({ enabled, instances, onSkinDraft, resourcesEnabled = true }: {
+  enabled: boolean; instances: readonly InstanceSummary[]; onSkinDraft?: (png: Uint8Array) => void; resourcesEnabled?: boolean;
 }) {
   const [data, setData] = useState<WebSnapshot>();
   const [address, setAddress] = useState('');
@@ -189,7 +189,7 @@ export function WebExtensions({ enabled, instances, onSkinDraft }: {
             onClick={() => { void run({ kind: 'cancelDownload', downloadId: item.id }); }}>{WEB_TEXT.cancel}</button>}
           {item.status === 'ready' && <button type="button" className="secondary"
             onClick={() => { void run({ kind: 'exportDownload', downloadId: item.id }); }}>{WEB_TEXT.export}</button>}
-          {item.status === 'ready' && item.fileKind === 'mod' && !item.note && <button type="button" disabled={busy}
+          {item.status === 'ready' && item.fileKind === 'mod' && resourcesEnabled && !item.note && <button type="button" disabled={busy}
             onClick={() => { void run({ kind: 'prepareMod', downloadId: item.id }); }}>{WEB_TEXT.prepareMod}</button>}
           {item.status === 'ready' && item.fileKind === 'skin' && onSkinDraft && <button type="button" disabled={busy}
             onClick={() => { void run({ kind: 'skinDraft', downloadId: item.id }); }}>{WEB_TEXT.skin}</button>}

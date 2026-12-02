@@ -28,6 +28,7 @@ export class DistributionObservationOwner {
   private ledger?: DistributionStore;
   private reconciler?: DistributionAdmissionReconciler;
   private runtime?: Promise<DistributionRuntime>;
+  private execution: DistributionRuntime | undefined;
   private readonly cancellations = new Map<string, Promise<boolean>>();
   private closed = false;
   private closing?: Promise<void>;
@@ -74,12 +75,22 @@ export class DistributionObservationOwner {
   async list(rootId: string) { return (await this.provider(rootId)).list(); }
   async targets(instanceId: string, rootId: string) { return (await this.provider(rootId)).targets(instanceId); }
 
+  currentExecution(): DistributionRuntime | undefined { return this.execution; }
+
+  async disableExecution(): Promise<void> {
+    const runtime = this.runtime;
+    this.execution = undefined;
+    try { await (await runtime?.catch(() => undefined))?.close(); }
+    finally { if (this.runtime === runtime) delete this.runtime; }
+  }
+
   enableExecution(rootId: string, nativeDirectory: string, config: DistributionRuntimeConfiguration): Promise<DistributionRuntime> {
     if (this.closed || this.active && this.active.rootId !== rootId) return Promise.reject(new DistributionTaskViewError('UNAVAILABLE'));
     return this.runtime ??= (async () => {
       const views = await this.provider(rootId);
       if (this.closed || !this.ledger || !this.reconciler) throw new DistributionTaskViewError('UNAVAILABLE');
-      return openDistributionRuntime(rootId, this.storage, this.ledger, this.reconciler, views, nativeDirectory, config);
+      this.execution = await openDistributionRuntime(rootId, this.storage, this.ledger, this.reconciler, views, nativeDirectory, config);
+      return this.execution;
     })();
   }
 
@@ -145,9 +156,8 @@ export class DistributionObservationOwner {
     this.closed = true;
     return this.closing ??= (async () => {
       await Promise.allSettled([...this.cancellations.values()]);
-      const runtime = await this.runtime?.catch(() => undefined);
       const provider = await this.active?.open.catch(() => undefined);
-      try { await runtime?.close(); }
+      try { await this.disableExecution(); }
       finally {
         try { await provider?.close(); }
         finally {

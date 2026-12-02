@@ -112,6 +112,8 @@ export class MultiplayerService {
     };
   }
 
+  hasActiveRoom(): boolean { return this.active !== undefined || this.io !== undefined; }
+
   private ensureIdle(): void {
     if (this.shutdown.signal.aborted) throw new RoomError('UNAVAILABLE');
     if (this.active && this.active.snapshot.phase !== 'failed' || this.io) throw new RoomError('ROOM_BUSY');

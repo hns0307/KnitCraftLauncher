@@ -156,6 +156,8 @@ export class ResourceService implements AdditionalTasks {
       }
     }
   }
+  hasLiveTasks(): boolean { return this.jobs.size > 0; }
+
   async get(root: string, taskId: string): Promise<InstanceData['tasks:get'] | undefined> {
     if (!(await this.records(root)).some(item => item.taskId === taskId.toLowerCase())) return undefined;
     return this.taskView(root, taskId);

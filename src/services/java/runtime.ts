@@ -14,7 +14,7 @@ export const JAVA_INDEX = 'https://piston-meta.mojang.com/v1/products/java-runti
 const COMPONENTS = { 8: 'jre-legacy', 17: 'java-runtime-gamma', 21: 'java-runtime-delta' } as const;
 export interface JavaFile { relative: string; spec: DownloadSpec }
 export interface JavaPackage { digest: string; files: JavaFile[] }
-export interface JavaInstaller { prepareJava(pack: JavaPackage, consumerId: string, signal: AbortSignal): Promise<string> }
+export interface JavaArtifacts { prepareJava(pack: JavaPackage, consumerId: string, signal: AbortSignal): Promise<string> }
 export class JavaRuntimeError extends Error {
   readonly category = 'system';
   constructor(readonly code: 'JAVA_INCOMPATIBLE' | 'CANCELLED' | 'NEEDS_RECOVERY' = 'JAVA_INCOMPATIBLE') { super(code); }
@@ -54,9 +54,10 @@ export function parseJavaPackage(value: unknown, digest: string): JavaPackage {
 /** Main-process only: discovers bounded common locations, then prepares official Java on demand. */
 export class JavaRuntimeService {
   private tail: Promise<void> = Promise.resolve();
-  constructor(private readonly profiles: Pick<ProfileService, 'list' | 'registerJava'>, private readonly installer: JavaInstaller,
+  private downloading = false;
+  constructor(private readonly profiles: Pick<ProfileService, 'list' | 'registerJava'>, private readonly artifacts: JavaArtifacts,
     private readonly reader: MetadataReader = new OfficialMetadataReader(fetch, isJavaMetadataUrl), private readonly probe = new JavaProbe(),
-    private readonly environment: NodeJS.ProcessEnv = process.env) {}
+    private readonly environment: NodeJS.ProcessEnv = process.env, private readonly canDownload = () => true) {}
   /** Serial preparation avoids concurrent publication of the same immutable runtime. */
   ensure(major: number, consumerId: string, signal: AbortSignal): Promise<RegisteredJava> {
     const run = this.tail.then(() => this.prepare(major, consumerId, signal)); this.tail = run.then(() => {}, () => {}); return run;
@@ -89,20 +90,29 @@ export class JavaRuntimeService {
         return registered;
       }
     }
-    check(); const index = JSON.parse((await this.reader.read(JAVA_INDEX)).body) as unknown; check();
-    const platforms = object(index) ? index['windows-x64'] : undefined;
-    const component = object(platforms) ? platforms[COMPONENTS[major]] : undefined;
-    if (!Array.isArray(component) || !object(component[0]) || !object(component[0].manifest)) throw new JavaRuntimeError();
-    const manifest = component[0].manifest;
-    if (typeof manifest.url !== 'string' || !isJavaMetadataUrl(manifest.url) || manifest.url === JAVA_INDEX
-      || typeof manifest.sha1 !== 'string' || !/^[a-f0-9]{40}$/.test(manifest.sha1)
-      || !manifest.url.includes(`/${manifest.sha1}/`)) throw new JavaRuntimeError();
-    const document = await this.reader.read(manifest.url, manifest.sha1); check();
-    const pack = parseJavaPackage(JSON.parse(document.body) as unknown, manifest.sha1);
-    const executable = await this.installer.prepareJava(pack, consumerId, signal); check();
-    const runtime = await this.probe.probe(executable, { signal }); if (runtime.major !== major) throw new JavaRuntimeError();
-    check(); const registered = await this.profiles.registerJava(executable, signal, saved); check();
-    if (registered.version !== runtime.version || registered.major !== runtime.major) throw new JavaRuntimeError();
-    return registered;
+    check(); if (!this.canDownload()) throw new JavaRuntimeError();
+    this.downloading = true;
+    try {
+      const index = JSON.parse((await this.reader.read(JAVA_INDEX)).body) as unknown; check();
+      const platforms = object(index) ? index['windows-x64'] : undefined;
+      const component = object(platforms) ? platforms[COMPONENTS[major]] : undefined;
+      if (!Array.isArray(component) || !object(component[0]) || !object(component[0].manifest)) throw new JavaRuntimeError();
+      const manifest = component[0].manifest;
+      if (typeof manifest.url !== 'string' || !isJavaMetadataUrl(manifest.url) || manifest.url === JAVA_INDEX
+        || typeof manifest.sha1 !== 'string' || !/^[a-f0-9]{40}$/.test(manifest.sha1)
+        || !manifest.url.includes(`/${manifest.sha1}/`)) throw new JavaRuntimeError();
+      const document = await this.reader.read(manifest.url, manifest.sha1); check();
+      const pack = parseJavaPackage(JSON.parse(document.body) as unknown, manifest.sha1);
+      const executable = await this.artifacts.prepareJava(pack, consumerId, signal); check();
+      const runtime = await this.probe.probe(executable, { signal }); if (runtime.major !== major) throw new JavaRuntimeError();
+      check(); const registered = await this.profiles.registerJava(executable, signal, saved); check();
+      if (registered.version !== runtime.version || registered.major !== runtime.major) throw new JavaRuntimeError();
+      return registered;
+    } finally {
+      this.downloading = false;
+    }
   }
+
+  /** Automatic preparation keeps its provider until the current download and registration finish. */
+  hasAutomaticWork(): boolean { return this.downloading; }
 }

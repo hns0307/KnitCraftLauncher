@@ -2,6 +2,9 @@ import { build } from 'esbuild';
 import { spawn } from 'node:child_process';
 import { mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import { generatePluginTypes } from './plugin-catalog.mjs';
+
+await generatePluginTypes();
 
 async function typescriptFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true });

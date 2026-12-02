@@ -1,9 +1,9 @@
-import { ipcRenderer } from 'electron';
+import type { PreloadTransport } from './plugin-bridges.js';
 import { UUID_PATTERN } from '../shared/contracts/handshake.js';
 import { instanceFailure, isInstancePayload, isInstanceResult, isTaskChangedEvent, TASK_EVENT_CHANNEL } from '../shared/contracts/instances.js';
 import type { InstanceBridge, InstanceChannel, InstancePayloads, InstanceResult, TaskChangedEvent, TaskSnapshot } from '../shared/contracts/instances.js';
 
-async function request<C extends InstanceChannel>(channel: C, payload: InstancePayloads[C], requestId: string = crypto.randomUUID(),
+async function request<C extends InstanceChannel>(ipcRenderer: PreloadTransport, channel: C, payload: InstancePayloads[C], requestId: string = crypto.randomUUID(),
   onLateResult?: (result: InstanceResult<C>) => void): Promise<InstanceResult<C>> {
   if (!UUID_PATTERN.test(requestId) || !isInstancePayload(payload, channel)) return instanceFailure(crypto.randomUUID(), 'INVALID_ARGUMENT', crypto.randomUUID());
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -24,19 +24,19 @@ async function request<C extends InstanceChannel>(channel: C, payload: InstanceP
 }
 
 /** Releases only an abandoned observation; a failed cleanup gets at most one transient retry. */
-async function releaseLateSubscription(subscriptionId: string): Promise<void> {
-  const result = await request('events:unsubscribe', { subscriptionId });
-  if (!result.ok && ['TIMEOUT', 'UNAVAILABLE'].includes(result.error.code)) await request('events:unsubscribe', { subscriptionId });
+async function releaseLateSubscription(ipcRenderer: PreloadTransport, subscriptionId: string): Promise<void> {
+  const result = await request(ipcRenderer, 'events:unsubscribe', { subscriptionId });
+  if (!result.ok && ['TIMEOUT', 'UNAVAILABLE'].includes(result.error.code)) await request(ipcRenderer, 'events:unsubscribe', { subscriptionId });
 }
 
 /** Exposes only fixed task/instance methods; renderer subscription disposal never cancels a task. */
-export function createInstanceBridge(): InstanceBridge {
+export function createInstanceBridge(ipcRenderer: PreloadTransport): InstanceBridge {
   return {
-    listInstances: query => request('instances:list', query),
-    createInstance: (requestId, input) => request('instances:create', input, requestId),
-    listTasks: query => request('tasks:list', query),
-    getTask: taskId => request('tasks:get', { taskId }),
-    controlTask: (taskId, action) => request('tasks:control', { taskId, action }),
+    listInstances: query => request(ipcRenderer, 'instances:list', query),
+    createInstance: (requestId, input) => request(ipcRenderer, 'instances:create', input, requestId),
+    listTasks: query => request(ipcRenderer, 'tasks:list', query),
+    getTask: taskId => request(ipcRenderer, 'tasks:get', { taskId }),
+    controlTask: (taskId, action) => request(ipcRenderer, 'tasks:control', { taskId, action }),
     async subscribeTask(taskId, listener) {
       const subscription: { id?: string } = {}; let disposed = false; let sequence = 0; let revision = 0; let overflow = false;
       const buffered: TaskChangedEvent[] = []; let bufferedBytes = 0; let refreshing = false;
@@ -47,7 +47,7 @@ export function createInstanceBridge(): InstanceBridge {
       };
       const refresh = (): void => {
         if (refreshing || disposed) return; refreshing = true;
-        void request('tasks:get', { taskId }).then(result => { if (result.ok) deliver(result.data.snapshot); }).finally(() => { refreshing = false; });
+        void request(ipcRenderer, 'tasks:get', { taskId }).then(result => { if (result.ok) deliver(result.data.snapshot); }).finally(() => { refreshing = false; });
       };
       const accept = (event: TaskChangedEvent): void => {
         if (event.subscriptionId !== subscription.id || event.seq <= sequence || disposed) return;
@@ -65,11 +65,11 @@ export function createInstanceBridge(): InstanceBridge {
       };
       const dispose = (): void => {
         if (disposed) return; disposed = true; buffered.length = 0; ipcRenderer.removeListener(TASK_EVENT_CHANNEL, receive);
-        if (subscription.id) void request('events:unsubscribe', { subscriptionId: subscription.id });
+        if (subscription.id) void request(ipcRenderer, 'events:unsubscribe', { subscriptionId: subscription.id });
       };
       ipcRenderer.on(TASK_EVENT_CHANNEL, receive);
-      const result = await request('tasks:subscribe', { taskId }, crypto.randomUUID(), late => {
-        if (late.ok && late.data.snapshot.taskId === taskId) void releaseLateSubscription(late.data.subscriptionId);
+      const result = await request(ipcRenderer, 'tasks:subscribe', { taskId }, crypto.randomUUID(), late => {
+        if (late.ok && late.data.snapshot.taskId === taskId) void releaseLateSubscription(ipcRenderer, late.data.subscriptionId);
       });
       if (!result.ok) { dispose(); return { result, dispose }; }
       subscription.id = result.data.subscriptionId; sequence = result.data.seq;

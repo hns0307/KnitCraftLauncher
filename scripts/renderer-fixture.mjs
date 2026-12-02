@@ -5,12 +5,16 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
 import electron from 'electron';
+import { esbuildPluginCatalog, generatePluginTypes } from './plugin-catalog.mjs';
 
-const fixture = process.argv[2] === 'maintenance' ? ['maintenance-ui', 'verifyMaintenance'] : ['install-retry-ui', 'verifyInstallRetry'];
+await generatePluginTypes();
+
+const fixtures = { maintenance: ['maintenance-ui', 'verifyMaintenance'], plugins: ['plugin-fallback-ui', 'verifyPluginFallback'] };
+const fixture = fixtures[process.argv[2]] ?? ['install-retry-ui', 'verifyInstallRetry'];
 const directory = await mkdtemp(path.join(tmpdir(), 'oucl-renderer-fixture-'));
 try {
   await build({ entryPoints: [`tests/runtime/${fixture[0]}.tsx`], bundle: true, platform: 'browser', format: 'iife', globalName: 'rendererFixture', target: 'es2023',
-    outfile: path.join(directory, 'renderer.js'), jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' } });
+    outfile: path.join(directory, 'renderer.js'), jsx: 'automatic', plugins: [esbuildPluginCatalog()], define: { 'process.env.NODE_ENV': '"production"' } });
   await writeFile(path.join(directory, 'index.html'), `<!doctype html><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'">
     <div id="root"></div><script src="renderer.js" defer></script>`);

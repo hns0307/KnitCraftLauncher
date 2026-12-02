@@ -1,8 +1,8 @@
-import { ipcRenderer } from 'electron';
+import type { PreloadTransport } from './plugin-bridges.js';
 import { UUID_PATTERN } from '../shared/contracts/handshake.js';
 import { gameFailure, isGamePayload, isGameResult } from '../shared/contracts/game.js';
 import type { GameBridge, GameChannel, GamePayloads, GameResult } from '../shared/contracts/game.js';
-async function request<C extends GameChannel>(channel: C, payload: GamePayloads[C], id: string): Promise<GameResult<C>> {
+async function request<C extends GameChannel>(ipcRenderer: PreloadTransport, channel: C, payload: GamePayloads[C], id: string): Promise<GameResult<C>> {
   if (!UUID_PATTERN.test(id) || !isGamePayload(payload, channel)) return gameFailure(globalThis.crypto.randomUUID(), 'INVALID_ARGUMENT', globalThis.crypto.randomUUID());
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -12,5 +12,5 @@ async function request<C extends GameChannel>(channel: C, payload: GamePayloads[
   } catch { return gameFailure(id, 'UNAVAILABLE', id); } finally { clearTimeout(timer); }
 }
 /** Fixed references only, never an arbitrary executable/argument transport. */
-export function createGameBridge(): GameBridge { return { launchGame: (id, input) => request('game:launch', input, id), stopGame: (id, input) => request('game:stop', input, id),
-  listSessions: query => request('sessions:list', query, globalThis.crypto.randomUUID()), getSession: sessionId => request('sessions:get', { sessionId }, globalThis.crypto.randomUUID()) }; }
+export function createGameBridge(ipcRenderer: PreloadTransport): GameBridge { return { launchGame: (id, input) => request(ipcRenderer, 'game:launch', input, id), stopGame: (id, input) => request(ipcRenderer, 'game:stop', input, id),
+  listSessions: query => request(ipcRenderer, 'sessions:list', query, globalThis.crypto.randomUUID()), getSession: sessionId => request(ipcRenderer, 'sessions:get', { sessionId }, globalThis.crypto.randomUUID()) }; }

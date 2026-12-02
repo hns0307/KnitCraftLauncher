@@ -14,7 +14,7 @@ const ERRORS: Record<OnlineAccountError, MessageKey> = {
 };
 
 export function OnlineAccountsPanel({ enabled, onOpenSkin, onUseAccount }: {
-  enabled: boolean; onOpenSkin(): void; onUseAccount(): void;
+  enabled: boolean; onOpenSkin?(): void; onUseAccount(): void;
 }) {
   const refreshProfiles = useLauncher(state => state.refreshProfiles);
   const selectAccount = useLauncher(state => state.selectAccount);
@@ -55,7 +55,7 @@ export function OnlineAccountsPanel({ enabled, onOpenSkin, onUseAccount }: {
 
   return <section className="panel online-accounts">
     <div className="section-heading"><h2>{MESSAGES.uiAccountCenter}</h2>
-      <button className="secondary" onClick={onOpenSkin}>{MESSAGES.uiSkinCenter}</button>
+      {onOpenSkin && <button className="secondary" onClick={onOpenSkin}>{MESSAGES.uiSkinCenter}</button>}
     </div>
     {!enabled && <p className="muted">{MESSAGES.unavailable}</p>}
     {enabled && <>

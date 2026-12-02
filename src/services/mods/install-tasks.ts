@@ -165,6 +165,8 @@ export class ModInstallTaskService {
       }
     }
   }
+  hasLiveTasks(): boolean { return this.active !== undefined; }
+
   async get(taskId: string): Promise<StoredTask | undefined> {
     if (!UUID_PATTERN.test(taskId)) throw new ModContractError('INVALID_ARGUMENT');
     const root = await this.root(); const task = await this.storage.get(root, taskId.toLowerCase());

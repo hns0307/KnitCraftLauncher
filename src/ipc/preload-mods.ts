@@ -1,9 +1,9 @@
-import { ipcRenderer } from 'electron';
+import type { PreloadTransport } from './plugin-bridges.js';
 import { UUID_PATTERN } from '../shared/contracts/handshake.js';
 import { isModPayload, isModResult, modFailure } from '../shared/contracts/mods.js';
 import type { ModChannel, ModPayloads, ModResult, ModsBridge } from '../shared/contracts/mods.js';
 
-async function request<C extends ModChannel>(channel: C, payload: ModPayloads[C], requestId: string = crypto.randomUUID()): Promise<ModResult<C>> {
+async function request<C extends ModChannel>(ipcRenderer: PreloadTransport, channel: C, payload: ModPayloads[C], requestId: string = crypto.randomUUID()): Promise<ModResult<C>> {
   if (!UUID_PATTERN.test(requestId) || !isModPayload(payload, channel)) return modFailure(crypto.randomUUID(), 'INVALID_ARGUMENT', crypto.randomUUID());
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -15,9 +15,9 @@ async function request<C extends ModChannel>(channel: C, payload: ModPayloads[C]
 }
 
 /** Exposes fixed Mod operations, with cancellation and subscriptions supplied by tasks.v1. */
-export function createModsBridge(): ModsBridge {
-  return { listMods: (id, input) => request('mods:list', input, id), checkMods: (id, input) => request('mods:check', input, id),
-    modReport: taskId => request('mods:report', { taskId }), planMod: (id, input) => request('mods:plan', input, id),
-    getModPlan: planRequestId => request('mods:planState', { planRequestId }), cancelModPlan: (id, input) => request('mods:cancelPlan', input, id),
-    confirmModPlan: (id, input) => request('mods:confirm', input, id), modInstallState: planRequestId => request('mods:installState', { planRequestId }) };
+export function createModsBridge(ipcRenderer: PreloadTransport): ModsBridge {
+  return { listMods: (id, input) => request(ipcRenderer, 'mods:list', input, id), checkMods: (id, input) => request(ipcRenderer, 'mods:check', input, id),
+    modReport: taskId => request(ipcRenderer, 'mods:report', { taskId }), planMod: (id, input) => request(ipcRenderer, 'mods:plan', input, id),
+    getModPlan: planRequestId => request(ipcRenderer, 'mods:planState', { planRequestId }), cancelModPlan: (id, input) => request(ipcRenderer, 'mods:cancelPlan', input, id),
+    confirmModPlan: (id, input) => request(ipcRenderer, 'mods:confirm', input, id), modInstallState: planRequestId => request(ipcRenderer, 'mods:installState', { planRequestId }) };
 }

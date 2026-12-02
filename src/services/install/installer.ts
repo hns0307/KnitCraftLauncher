@@ -1,9 +1,11 @@
+import { lstat } from 'node:fs/promises';
+import { guardDirectory } from '../storage/files.js';
 import type { DownloadSpec, TransferOptions } from '../download/types.js';
 import type { ObjectRef } from '../objects/store.js';
 import { ResourceContractError } from '../../shared/contracts/resources.js';
 import type { ResourceRecord } from '../storage/resources.js';
 import { createHash } from 'node:crypto';
-import { lstat, mkdtemp, rename } from 'node:fs/promises';
+
 import path from 'node:path';
 import { release } from 'node:os';
 import { resolveClientVersion } from '../../core/version/resolve.js';
@@ -15,32 +17,25 @@ import type { StoredTask } from '../storage/tasks.js';
 import type { InstanceRecord, InstanceSummary } from '../storage/instance-records.js';
 import { parseInstanceSummary } from '../storage/instance-records.js';
 import { StorageClient } from '../workers/storage-client.js';
-import { HashPool } from '../workers/hash-pool.js';
-import { NativeExtractor } from '../workers/native-extractor.js';
-import { ObjectStore } from '../objects/store.js';
-import { DownloadCoordinator } from '../download/coordinator.js';
-import { ArtifactTransfer } from '../download/artifact-transfer.js';
-import { SourceTransfer } from '../download/source-transfer.js';
-import { RequestBudget } from '../download/request-budget.js';
 import { DEFAULT_DOWNLOAD_PREFERENCES } from '../../shared/contracts/download-preferences.js';
 import type { DownloadPreferences } from '../../shared/contracts/download-preferences.js';
 import type { InstallMetadataService, PreparedInstallMetadata } from '../catalog/install-metadata.js';
 import type { LoaderInstallMetadataService, PreparedLoaderMetadata } from '../loaders/install-metadata.js';
 import { parseStoredLoaderProfile } from '../loaders/install-metadata.js';
 import { composeLoaderInstall } from '../loaders/compose.js';
-import { InstallDownloadService } from './downloads.js';
 import type { InstallDownloadProgress } from './downloads.js';
 import { artifactSpec } from './metadata-object.js';
-import { FileViewService } from './file-views.js';
 import { ensureChildDirectory, instanceGameLayout, prepareInstanceDirectories, prepareInstanceNatives, viewTarget, writeDerivedJson } from './instance-files.js';
 import { hasCode } from '../storage/files.js';
+import { InstallArtifacts } from './artifacts.js';
+import type { InstallRuntime } from './artifacts.js';
+import { InstallerError } from './installer-error.js';
+export { InstallerError } from './installer-error.js';
 import { UUID_PATTERN } from '../../shared/contracts/handshake.js';
 import { verifyLaunchInputs } from './launch-inputs.js';
 import type { JavaPackage } from '../java/runtime.js';
-import { guardDirectory, hasCode as fileHasCode } from '../storage/files.js';
 import type { InstanceV2Summary } from '../../shared/contracts/instances-v2.js';
 import { composeInstallerInstall, parseStoredInstallerProfile } from '../loaders/installer-compose.js';
-import { InstallerArchiveExtractor } from '../workers/installer-archive-extractor.js';
 import type { InstallerPreparationService } from '../loaders/installer-preparation.js';
 import type { PreparedInstallerMetadata } from '../loaders/installer-install-metadata.js';
 import { processInstallerWorkspace } from '../loaders/installer-processing.js';
@@ -52,13 +47,6 @@ import { InstalledLanguageReader } from '../mods/languages.js';
 import { ModArchiveReader } from '../workers/mod-archive-reader.js';
 import type { NativeFileFact } from './launch-snapshot.js';
 
-export class InstallerError extends Error {
-  readonly category: 'disk' | 'biz' | 'system' | 'cancelled';
-  constructor(readonly code: 'ROOT_UNAVAILABLE' | 'NAME_CONFLICT' | 'INSTANCE_NOT_FOUND' | 'INVALID_TASK_STATE' | 'CANCEL_TOO_LATE' | 'NEEDS_RECOVERY' | 'INSTALL_FAILED' | 'CANCELLED') {
-    super(code); this.name = 'InstallerError';
-    this.category = code === 'CANCELLED' ? 'cancelled' : code === 'NEEDS_RECOVERY' || code === 'ROOT_UNAVAILABLE' ? 'disk' : code === 'INSTALL_FAILED' ? 'system' : 'biz';
-  }
-}
 export interface CreateInstanceInput { rootId: string; mcVersionId: string; displayName: string; isolation: InstanceSummary['isolation'] }
 export interface CreateLoaderInstanceInput extends CreateInstanceInput { loader: { kind: 'fabric' | 'quilt' | 'forge' | 'neoforge'; version: string } }
 type CreateInput = CreateInstanceInput & { loader?: CreateLoaderInstanceInput['loader']; packSha256?: string };
@@ -73,7 +61,6 @@ function canonicalLoaderInput(input: CreateLoaderInstanceInput): CreateInput {
     isolation: input.isolation, loader: { ...input.loader } };
 }
 interface LiveInstall { task: StoredTask; stage: string; controller: AbortController; done: Promise<void>; changes: Promise<void>; progress?: InstallDownloadProgress; progressWrite?: Promise<void>; failure?: unknown }
-interface Runtime { rootId: string; dataDirectory: string; objects: ObjectStore; hashes: HashPool; extractor: NativeExtractor; installerExtractor: InstallerArchiveExtractor; coordinator: DownloadCoordinator; downloads: InstallDownloadService; views: FileViewService }
 function isInstallerMetadata(value: PreparedInstallMetadata | PreparedLoaderMetadata | PreparedInstallerMetadata): value is PreparedInstallerMetadata {
   return 'loader' in value && (value.loader.kind === 'forge' || value.loader.kind === 'neoforge');
 }
@@ -119,7 +106,6 @@ export function restoreInstallMetadata(record: InstanceRecord): PreparedInstallM
 
 /** Owns actual vanilla installation effects and the existing JSON/SQLite task repositories. */
 export class InstallerService {
-  private runtime?: Promise<Runtime>;
   private readonly live = new Map<string, LiveInstall>();
   private readonly admissions = new Map<string, Promise<{ taskId: string }>>();
   private admissionTail: Promise<void> = Promise.resolve();
@@ -127,40 +113,22 @@ export class InstallerService {
   private fileTail: Promise<void> = Promise.resolve();
   private closed = false;
   private closing?: Promise<void>;
-  private readonly requestBudget = new RequestBudget();
+  private readonly artifacts: InstallArtifacts;
+  private readonly ownsArtifacts: boolean;
   private inspectingLaunchMods = false;
   constructor(private readonly storage: StorageClient, private readonly entry: string | URL, private readonly metadata: InstallMetadataService,
     private readonly loaderMetadata?: LoaderInstallMetadataService, private readonly installerPreparation?: InstallerPreparationService,
     private readonly processorJava?: (major: 17 | 21, consumerId: string, signal: AbortSignal) => Promise<string>,
-    private readonly downloadPreferences: () => Readonly<DownloadPreferences> = () => DEFAULT_DOWNLOAD_PREFERENCES, private readonly request: typeof fetch = fetch) {}
+    downloadPreferences: () => Readonly<DownloadPreferences> = () => DEFAULT_DOWNLOAD_PREFERENCES, request: typeof fetch = fetch,
+    artifacts?: InstallArtifacts) {
+    this.ownsArtifacts = artifacts === undefined;
+    this.artifacts = artifacts ?? new InstallArtifacts(storage, entry, downloadPreferences, request);
+  }
 
-  /** Publishes an immutable, content-addressed official JVM only after all files verify. Never overwrites an existing runtime. */
-  async prepareJava(pack: JavaPackage, consumerId: string, signal: AbortSignal): Promise<string> {
-    const runtime = await this.resources();
-    const parent = await ensureChildDirectory(runtime.dataDirectory, 'runtimes', 'java');
-    const destination = path.join(parent, pack.digest);
-    let exists = false;
-    try { await guardDirectory(destination); exists = true; } catch (error) { if (!fileHasCode(error, 'ENOENT')) throw error; }
-    if (exists) {
-      for (const file of pack.files) {
-        if (signal.aborted) throw new InstallerError('CANCELLED');
-        const target = path.join(destination, file.relative); await guardDirectory(path.dirname(target));
-        const stat = await lstat(target); if (!stat.isFile() || stat.isSymbolicLink()) throw new InstallerError('NEEDS_RECOVERY');
-        const hash = await runtime.hashes.hash(target, { maximumBytes: file.spec.expected.size, signal });
-        if (hash.size !== file.spec.expected.size || hash.sha1 !== file.spec.expected.digest) throw new InstallerError('NEEDS_RECOVERY');
-      }
-    } else {
-      const staging = await mkdtemp(path.join(parent, '.preparing-'));
-      // Interrupted staging is never a published runtime. Verified objects remain resumable in the shared store.
-      for (const file of pack.files) {
-        if (signal.aborted) throw new InstallerError('CANCELLED');
-        const object = await runtime.coordinator.request(file.spec, { consumerId, signal }).result;
-        await runtime.views.materialize(staging, file.relative, file.spec, object, { mode: 'copy', signal });
-      }
-      if (signal.aborted) throw new InstallerError('CANCELLED');
-      await guardDirectory(parent); await rename(staging, destination);
-    }
-    return path.join(destination, 'bin/java.exe');
+  /** Adapts the shared artifact owner for existing callers. */
+  prepareJava(pack: JavaPackage, consumerId: string, signal: AbortSignal): Promise<string> {
+    if (this.closed) return Promise.reject(new InstallerError('INSTALL_FAILED'));
+    return this.artifacts.prepareJava(pack, consumerId, signal);
   }
 
   /** Shares the single object-store owner and bounded coordinator with resource downloads. */
@@ -188,33 +156,12 @@ export class InstallerService {
     await runtime.views.materialize(library, `${record.kind}/${record.taskId}/${record.filename}`, record.spec, object, { mode: 'prefer-link' });
   }
 
-  private async resources(): Promise<Runtime> {
+  /** An admitted installation keeps its loader and artifact preparation available. */
+  hasLiveInstalls(): boolean { return this.admissions.size > 0 || this.live.size > 0; }
+
+  private resources(): Promise<InstallRuntime> {
     if (this.closed) throw new InstallerError('INSTALL_FAILED');
-    if (!this.runtime) {
-      let retrySafe = true;
-      const pending = (async () => {
-        const registration = await this.storage.readInstallation(); if (!registration) throw new InstallerError('ROOT_UNAVAILABLE');
-        const { rootId, dataDirectory } = registration.data; const store = await ensureChildDirectory(dataDirectory, 'store');
-        const hashes = new HashPool(this.entry); const extractor = new NativeExtractor(this.entry); const installerExtractor = new InstallerArchiveExtractor(this.entry);
-        let objects: ObjectStore | undefined; let coordinator: DownloadCoordinator | undefined;
-        try {
-          objects = await ObjectStore.open(store, this.storage, hashes);
-          const concurrency = (): number => this.downloadPreferences().fileConcurrency;
-          coordinator = new DownloadCoordinator(new ArtifactTransfer(new SourceTransfer(this.downloadPreferences, this.request, this.requestBudget), this.storage, objects), objects, concurrency);
-          return { rootId, dataDirectory, hashes, extractor, installerExtractor, objects, coordinator, downloads: new InstallDownloadService(coordinator, objects, concurrency), views: new FileViewService(store, objects, hashes) };
-        } catch (error) {
-          const results = await Promise.allSettled([...(coordinator ? [coordinator.close()] : []), extractor.close(), installerExtractor.close()]);
-          if (objects) results.push(...await Promise.allSettled([objects.close()]));
-          results.push(...await Promise.allSettled([hashes.close()]));
-          if (results.some(result => result.status === 'rejected')) { retrySafe = false; throw new InstallerError('NEEDS_RECOVERY'); }
-          throw error;
-        }
-      })();
-      this.runtime = pending;
-      // Only this fully-cleaned failure may release its own cache; concurrent callers share pending.
-      void pending.catch(() => { if (retrySafe && this.runtime === pending) delete this.runtime; });
-    }
-    return this.runtime;
+    return this.artifacts.open();
   }
   private index(summary: InstanceSummary): Promise<void> {
     const update = this.indexTail.then(async () => {
@@ -396,7 +343,7 @@ export class InstallerService {
       return transition.execution;
     }); live.controller.abort();
   }
-  private async perform(initial: InstanceRecord, live: LiveInstall, runtime: Runtime, pack?: AttachedPackFiles): Promise<void> {
+  private async perform(initial: InstanceRecord, live: LiveInstall, runtime: InstallRuntime, pack?: AttachedPackFiles): Promise<void> {
     let record = initial;
     const check = (): void => { if (live.failure) throw live.failure; if (live.controller.signal.aborted) throw new InstallerError('CANCELLED'); };
     try {
@@ -542,11 +489,6 @@ export class InstallerService {
     await Promise.allSettled([...this.admissions.values()]);
     for (const live of this.live.values()) if (live.task.execution.state !== 'committing') await this.cancel(live.task.ownerId, live.task.taskId).catch(() => {});
     await Promise.allSettled([...this.live.values()].map(live => live.done));
-    const runtime = await this.runtime?.catch(() => undefined);
-    if (runtime) {
-      const stopped = await Promise.allSettled([runtime.coordinator.close(), runtime.extractor.close(), runtime.installerExtractor.close()]);
-      try { await runtime.objects.close(); } finally { await runtime.hashes.close(); }
-      if (stopped.some(result => result.status === 'rejected')) throw new InstallerError('NEEDS_RECOVERY');
-    }
+    if (this.ownsArtifacts) await this.artifacts.close();
   }
 }
