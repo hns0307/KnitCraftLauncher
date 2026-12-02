@@ -558,3 +558,7 @@
 ## 2026-12-01 主进程任务取消维护
 
 用户明确要求“完成issue30并提交pr”。本次 G2 维护授权覆盖 [#30](https://github.com/hns0307/OUCL/issues/30) 的分发任务取消重构、回归验证及拉取请求提交。
+
+## 2026-12-01 Minecraft 安装任务重试修复
+
+用户明确要求“完成Issue 39并提交pr”。本次 G2 维护覆盖 Minecraft 安装表单在失败或取消后以原配置重试、回归验证和拉取请求提交。 [#39](https://github.com/hns0307/OUCL/issues/39)
