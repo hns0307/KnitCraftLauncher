@@ -1,5 +1,9 @@
 # OUCL · 审批与未决决策记录
 
+## 2026-12-02 根 README 维护
+
+用户要求检查根 README 的完整性与易读性，对发现的问题提交 Issue、PR 并合并。本次授权覆盖 README 及配套任务记录的文档维护。 [#51](https://github.com/hns0307/OUCL/issues/51)
+
 ## 2026-12-01 Windows CI 维护
 
 用户要求“检查项目现有ci是否完善，如需修改添加，提交issue并提交pr”。本次 G2 工程增量覆盖 Windows CI 工作流、现有检查的独立运行和 EXE 打包验证，通过 issue 和 PR 交付。 [#32](https://github.com/hns0307/OUCL/issues/32)
@@ -554,6 +558,10 @@
 ## 2026-12-01 主进程任务取消维护
 
 用户明确要求“完成issue30并提交pr”。本次 G2 维护授权覆盖 [#30](https://github.com/hns0307/OUCL/issues/30) 的分发任务取消重构、回归验证及拉取请求提交。
+
+## 2026-12-01 Minecraft 安装任务重试修复
+
+用户明确要求“完成Issue 39并提交pr”。本次 G2 维护覆盖 Minecraft 安装表单在失败或取消后以原配置重试、回归验证和拉取请求提交。 [#39](https://github.com/hns0307/OUCL/issues/39)
 
 ## 2026-12-02 网站中心地址修复
 

@@ -286,7 +286,7 @@ export const MESSAGES = {
   selectVersion: '选择版本',
   selectedVersion: '已选版本',
   versionSearch: '搜索版本号',
-  emptyVersions: '当前页面没有匹配版本，可切换分类或翻页。',
+  emptyVersions: '当前分类没有匹配版本。',
   installTitle: '安装确认',
   installPrompt: '从左侧选择一个原版版本。',
   instanceName: '实例名称',

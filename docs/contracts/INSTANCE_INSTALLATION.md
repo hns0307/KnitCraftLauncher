@@ -15,3 +15,5 @@ InstallerService.create先以稳定应用root归属受理requestId，内容不�
 公开契约按既有候选落地instances:list/create、tasks:list/get/control/subscribe和events:unsubscribe，精确schema在shared/contracts/instances.ts，纯handler验证sender与结果；实际main/preload/UI已经装配，握手仅在服务初始化后开放instances.v1/tasks.v1。不返回owner/path/原始元数据，不把accepted当作生产成功。
 
 InstallerAdapter按可信文档生命周期隔离分页与订阅，100ms非重叠轮询实际任务；订阅返回原子snapshot与seq，事件只发变化，断序由preload重新查询。退订、导航或发送失败仅释放订阅，不取消安装。游标有归属、过滤条件和30秒寿命；实例/任务有界分页。preload仅提供固定方法，3秒调用超时不取消任务；UI保留requestId重试受理，显示已验证字节及实际阶段，取消失败明确反馈。任务pause/resume暂返回不支持，不显示虚假操作能力。
+
+安装表单根据受理回执中的 `taskId` 跟踪任务。任务进入 `failed` 或 `cancelled` 后，用户可保留原配置再次确认安装。这次提交使用新的 `requestId` 创建独立任务，原任务仍可在任务中心查看。
