@@ -278,12 +278,12 @@ test('installed objects stay owned once while launch tasks, subscriptions, natur
     const installed = await f.service.create(request(50), input); const ready = await finished(f.service, installed.taskId); assert.ok(ready.instance);
     const profiles = new ProfileService(f.storage, { probe: async () => measuredJava });
     const account = await profiles.createOffline(request(51), { displayName: '成员', gameName: 'Player_1' });
-    await f.storage.writeSettings(0, { memoryMiB: 3072, isolationDefault: false });
+    await f.storage.writeSettings(0, { memoryMiB: 1024, isolationDefault: false });
     const processes = new GameProcessService({ probe: { probe: async () => measuredJava }, start: (_file, args, options) => {
-      assert.equal(options.shell, false); assert.ok(args.includes('Player_1')); assert.ok(args.includes('-Xmx3072M')); queueMicrotask(() => { child.emit('spawn'); }); return child as unknown as ChildProcessWithoutNullStreams;
+      assert.equal(options.shell, false); assert.ok(args.includes('Player_1')); assert.ok(args.includes('-Xmx1024M')); queueMicrotask(() => { child.emit('spawn'); }); return child as unknown as ChildProcessWithoutNullStreams;
     } });
     let javaPrepared = false;
-    game = new LaunchService(f.storage, profiles, f.service, processes, () => 16 * 1024 ** 3, { ensure: async (major, taskId, signal) => {
+    game = new LaunchService(f.storage, profiles, f.service, processes, () => 2 * 1024 ** 3, { ensure: async (major, taskId, signal) => {
       assert.equal(major, 17); assert.ok(taskId); assert.equal(signal.aborted, false); javaPrepared = true; return profiles.registerJava(measuredJava.executable);
     } }); await game.initialize();
     const extra = new GameAdapter(game, async () => rootId); adapter = new InstallerAdapter(f.service, f.storage, extra);
@@ -376,7 +376,7 @@ test('launch rejects changed revisions, inventories, native trees, profiles and 
       const outcome = await gameFinished(game, launched.taskId);
       assert.equal(starts, 0, scenario);
       assert.equal(outcome.task.execution.state, scenario === 'native' || scenario === 'after-permit' ? 'needsRecovery' : 'failed', scenario);
-      assert.equal(outcome.session.spawned, false, scenario);
+      assert.ok(outcome.session); assert.equal(outcome.session.spawned, false, scenario);
       await assert.rejects(readFile(path.join(prepared.layout.gameDirectory, 'oucl.session.lock')), { code: 'ENOENT' });
     } finally { await game?.close(); await f.close(); }
   }
@@ -411,7 +411,7 @@ test('accepted cancellation drains locked verification and a lost commit-permit 
       if (scenario === 'cancel') { await started; await game.cancel(rootId, task.taskId); assert.ok(await readFile(path.join(directory, 'oucl.session.lock'))); release(); }
       const result = await gameFinished(game, task.taskId);
       assert.equal(result.task.execution.state, scenario === 'cancel' ? 'cancelled' : 'needsRecovery');
-      assert.equal(starts, 0); assert.equal(result.session.spawned, false);
+      assert.equal(starts, 0); assert.ok(result.session); assert.equal(result.session.spawned, false);
       await assert.rejects(readFile(path.join(directory, 'oucl.session.lock')), { code: 'ENOENT' });
     } finally { release?.(); await game?.close(); f.storage.update = originalUpdate; await f.close(); }
   }

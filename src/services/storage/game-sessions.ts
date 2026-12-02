@@ -1,10 +1,12 @@
 import { exactObject, UUID_PATTERN } from '../../shared/contracts/handshake.js';
+import { isMemoryLimit } from '../../shared/contracts/instances.js';
+import type { MemoryLimit } from '../../shared/contracts/instances.js';
 import { StorageError } from './files.js';
 import type { GameSession } from '../launch/process.js';
 
 export const LAUNCH_ERRORS = ['LAUNCH_FAILED', 'JAVA_INCOMPATIBLE', 'AUTH_REQUIRED', 'AUTH_REAUTH', 'AUTH_NO_LICENSE', 'AUTH_NO_PROFILE', 'AUTH_PROVIDER_UNAVAILABLE', 'DEPENDENCY_MISSING', 'MEMORY_OUT_OF_RANGE', 'INSTANCE_BUSY', 'REVISION_CONFLICT', 'NEEDS_RECOVERY', 'CANCELLED', 'STOP_UNSUPPORTED', 'CONFIRMATION_REQUIRED'] as const;
 export type LaunchFailure = typeof LAUNCH_ERRORS[number];
-export interface SavedSession { rootId: string; taskId: string; snapshot: GameSession; spawned: boolean; stopTaskIds: string[]; errors?: { taskId: string; code: LaunchFailure }[] }
+export interface SavedSession { rootId: string; taskId: string; snapshot: GameSession; spawned: boolean; stopTaskIds: string[]; errors?: { taskId: string; code: LaunchFailure; memoryLimit?: MemoryLimit }[] }
 export interface GameSessions { items: SavedSession[] }
 const uuid = (x: unknown): x is string => typeof x === 'string' && UUID_PATTERN.test(x);
 function invalid(): never { throw new StorageError('INVALID_RECORD'); }
@@ -19,8 +21,10 @@ export function parseGameSessions(value: unknown): GameSessions {
     const errors = Object.hasOwn(entry, 'errors') ? (() => {
       if (!Array.isArray(entry.errors) || entry.errors.length > 17) invalid();
       const parsed = entry.errors.map((item: unknown) => {
-        if (!exactObject(item, ['taskId', 'code']) || !uuid(item.taskId) || !taskIds.includes(item.taskId) || !LAUNCH_ERRORS.includes(item.code as LaunchFailure)) invalid();
-        return { taskId: item.taskId, code: item.code as LaunchFailure };
+        const hasLimit = typeof item === 'object' && item !== null && Object.hasOwn(item, 'memoryLimit');
+        if (!exactObject(item, ['taskId', 'code', ...(hasLimit ? ['memoryLimit'] : [])])
+          || hasLimit && (item.code !== 'MEMORY_OUT_OF_RANGE' || !isMemoryLimit(item.memoryLimit)) || !uuid(item.taskId) || !taskIds.includes(item.taskId) || !LAUNCH_ERRORS.includes(item.code as LaunchFailure)) invalid();
+        return { taskId: item.taskId, code: item.code as LaunchFailure, ...(isMemoryLimit(item.memoryLimit) ? { memoryLimit: item.memoryLimit } : {}) };
       });
       if (new Set(parsed.map(item => item.taskId)).size !== parsed.length) invalid(); return parsed;
     })() : undefined;

@@ -21,6 +21,7 @@ import { parseLaunchProfiles } from '../storage/launch-profiles.js';
 import { parseResourceLibrary } from '../storage/resources.js';
 import { parseDesktop } from '../storage/desktop.js';
 import { parseSettings } from '../storage/settings.js';
+import { archiveGameSession } from '../storage/session-history.js';
 import { parseGameSessions } from '../storage/game-sessions.js';
 import { ModArchiveError, scanModArchive } from '../mods/archive.js';
 import { parseModArchiveRequest } from './mod-archive-protocol.js';
@@ -168,6 +169,8 @@ async function storage(directory: string, ownerToken?: string): Promise<void> {
         else if (command.kind === 'settings:get') settings = await store.read('launch-settings', parseSettings);
         else if (command.kind === 'settings:set') settings = await store.write('launch-settings', command.expectedRevision, command.data, parseSettings);
         else if (command.kind === 'sessions:get') sessions = await store.read('game-sessions', parseGameSessions);
+        else if (command.kind === 'sessions:archive') sessions = await archiveGameSession(store, command.expectedRevision, command.protectedSessions);
+        else if (command.kind === 'sessions:history') sessions = await store.read('session-history-' + command.taskId.toLowerCase(), parseGameSessions);
         else if (command.kind === 'sessions:set') sessions = await store.write('game-sessions', command.expectedRevision, command.data, parseGameSessions);
         else if (command.kind === 'profiles:get') profiles = await store.read('launch-profiles', parseLaunchProfiles);
         else if (command.kind === 'profiles:set') profiles = await store.write('launch-profiles', command.expectedRevision, command.data, parseLaunchProfiles);

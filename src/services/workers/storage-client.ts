@@ -216,6 +216,16 @@ export class StorageClient {
 
   /** Reads fixed private session metadata, never arbitrary records or process identifiers. */
   async readGameSessions(): Promise<RecordEnvelope<GameSessions> | undefined> { return (await this.request({ kind: 'sessions:get' })).sessions; }
+  async archiveSession(protectedSessions: string[], expectedRevision: number): Promise<RecordEnvelope<GameSessions>> {
+    const result = await this.request({ kind: 'sessions:archive', protectedSessions, expectedRevision });
+    if (!result.sessions) throw new WorkerError('INVALID_MESSAGE');
+    return result.sessions;
+  }
+  async readArchivedSession(rootId: string, taskId: string) {
+    const result = await this.request({ kind: 'sessions:history', taskId });
+    const item = result.sessions?.data.items[0];
+    return item?.rootId === rootId && (item.taskId === taskId || item.stopTaskIds.includes(taskId)) ? item : undefined;
+  }
   /** CAS commit of fixed game-session metadata; does not accept arbitrary record IDs or paths. */
   async writeGameSessions(expectedRevision: number, data: GameSessions): Promise<RecordEnvelope<GameSessions>> {
     const result = (await this.request({ kind: 'sessions:set', expectedRevision, data })).sessions;

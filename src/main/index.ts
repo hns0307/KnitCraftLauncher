@@ -4,6 +4,7 @@ import { DesktopService } from '../services/desktop/service.js';
 import { DesktopImages } from './desktop-images.js';
 import { DESKTOP_CHANNELS } from '../shared/contracts/desktop.js';
 import { handleDesktop } from '../ipc/desktop.js';
+import { addLibraryAddon } from '../services/resources/instance-addon.js';
 import { ResourceService } from '../services/resources/service.js';
 import { DEFAULT_DOWNLOAD_PREFERENCES } from '../shared/contracts/download-preferences.js';
 import type { DownloadPreferences } from '../shared/contracts/download-preferences.js';
@@ -454,6 +455,10 @@ else void app.whenReady().then(async () => {
     if (selected === 'resources:search' && isResourcePayload(payload, 'resources:search')) data = await resources.client.search(payload);
     else if (selected === 'resources:versions' && isResourcePayload(payload, 'resources:versions')) data = await resources.client.versions(payload);
     else if (selected === 'resources:download' && isResourcePayload(payload, 'resources:download')) data = await resources.download(requestId, payload);
+    else if (selected === 'resources:addToInstance' && isResourcePayload(payload, 'resources:addToInstance')) {
+      if (!installer) throw new ResourceContractError('UNAVAILABLE');
+      data = await addLibraryAddon(storage, installer, payload, () => trustedSender(event));
+    }
     else if (selected === 'resources:library') data = await resources.library();
     else if (selected === 'resources:open') {
       const registration = await storage.readInstallation(); if (!registration) throw new ResourceContractError('ROOT_UNAVAILABLE');

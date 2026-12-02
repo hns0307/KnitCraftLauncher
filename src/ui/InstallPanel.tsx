@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MESSAGES } from '../shared/locales/messages.js';
+import { memoryLimitDetail, MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
 import type { InstallStage, InstanceBridge, TaskSnapshot } from '../shared/contracts/instances.js';
 import { TaskObserverPool } from './task-observer.js';
@@ -86,7 +86,7 @@ export function InstallTask({ initial, onSettled }: { initial: TaskSnapshot; onS
       {observation.code === 'ROOT_UNAVAILABLE' && <> · {MESSAGES.rootUnavailable}</>}
     </p>
     {(observation.connection === 'unavailable' || observation.connection === 'unconfirmed') && <button onClick={() => { reconnect.current?.(); }}>{MESSAGES.taskObservationReconnect}</button>}
-    {(error || snapshot.error) && <p role="alert" className="form-error">{MESSAGES[error ?? snapshot.error!.messageKey]}</p>}
+    {(error || snapshot.error) && <p role="alert" className="form-error">{MESSAGES[error ?? snapshot.error!.messageKey]} {snapshot.error?.memoryLimit && memoryLimitDetail(snapshot.error.memoryLimit.requestedMiB, snapshot.error.memoryLimit.maximumMiB)}</p>}
   </article>;
 }
 

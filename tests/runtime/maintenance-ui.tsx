@@ -1,0 +1,161 @@
+import { createRoot } from 'react-dom/client';
+import type { LauncherBridge } from '../../src/shared/contracts/handshake.js';
+import type { InstanceSummary, TaskSnapshot } from '../../src/shared/contracts/instances.js';
+import type { OnlineAccountsResult } from '../../src/shared/contracts/online-accounts.js';
+import type { MultiplayerRelay } from '../../src/shared/contracts/multiplayer.js';
+import type { DownloadPreferences } from '../../src/shared/contracts/download-preferences.js';
+import { DEFAULT_DOWNLOAD_PREFERENCES } from '../../src/shared/contracts/download-preferences.js';
+import type { ResourcePayloads, ResourceQuery } from '../../src/shared/contracts/resources.js';
+import { profileFailure } from '../../src/shared/contracts/profiles.js';
+import { MESSAGES as m } from '../../src/shared/locales/messages.js';
+import { MULTIPLAYER_MESSAGES as room } from '../../src/shared/locales/multiplayer-messages.js';
+import { App } from '../../src/ui/App.js';
+import { useLauncher } from '../../src/ui/launcher-state.js';
+
+const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+function check(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message); }
+async function until(test: () => unknown, message: string) {
+  const end = Date.now() + 10000;
+  while (!test()) { check(Date.now() < end, message); await delay(25); }
+}
+function element<T extends HTMLElement>(selector: string): T {
+  const found = document.querySelector<T>(selector); check(found, selector); return found;
+}
+async function button(selector: string, text: string) {
+  const find = () => [...document.querySelectorAll<HTMLButtonElement>(selector)].find(b => !b.disabled && b.textContent === text);
+  await until(find, 'Missing button ' + text); find()!.click(); await delay(15);
+}
+function edit(input: HTMLInputElement | HTMLSelectElement, value: string) {
+  const isText = input instanceof HTMLInputElement;
+  Object.getOwnPropertyDescriptor(isText ? HTMLInputElement.prototype : HTMLSelectElement.prototype, 'value')!.set!.call(input, value);
+  input.dispatchEvent(new Event(isText ? 'input' : 'change', { bubbles: true }));
+}
+const success = <T,>(data: T) => ({ contractVersion: 1, ok: true, requestId: crypto.randomUUID(), data } as const);
+const top = (page: string) => element<HTMLButtonElement>(`.top-nav [data-page="${page}"]`).click();
+const tools = (text: string) => button('.feature-center-tabs button', text);
+const tab = (text: string) => button('.download-tabs button', text);
+
+export async function verifyMaintenance() {
+  const rootId = crypto.randomUUID(), offline = crypto.randomUUID(), online = crypto.randomUUID();
+  const instances: InstanceSummary[] = ['First', 'Second'].map(displayName => ({ displayName, instanceId: crypto.randomUUID(), mcVersionId: '1.20.1', isolation: 'on', revision: 7, state: 'ready' }));
+  let available = false, rootReads = 0, onlineTimeout = false, signedOut = false, starts = 0;
+  let finishLogin: ((r: OnlineAccountsResult) => void) | undefined;
+  let relay: MultiplayerRelay | null = null;
+  let revision = 1, memory = 2048, downloads: DownloadPreferences = { ...DEFAULT_DOWNLOAD_PREFERENCES };
+  const settings = () => ({ revision, rootId, memoryMiB: memory, isolationDefault: true, theme: 'system' as const });
+  const accountView = () => success({ kind: 'accounts' as const, microsoftConfigured: true, items: signedOut ? [] :
+    [{ kind: 'microsoft' as const, accountId: online, displayName: 'Online', gameName: 'Online', ready: true, entitlement: 'owned' as const }] });
+  const queries: ResourceQuery[] = []; let emptyShaders = false;
+  const rows = (['shader', 'resourcepack', 'mod', 'mod'] as const).map((kind, i) => ({ kind, taskId: crypto.randomUUID(), fileId: 'a'.repeat(40),
+    projectId: 'ResProj' + i, versionId: 'Version' + i, title: 'Library ' + i, versionName: '1', filename: i < 2 ? kind + '.zip' : 'test.jar',
+    downloaded: i < 2, size: 3, ...(i >= 2 ? { retryable: i === 2 } : {}) }));
+  const tasks: TaskSnapshot[] = rows.slice(2).map(row => ({ taskId: row.taskId, kind: 'download', state: 'needsRecovery', stage: 'needsRecovery', bytesDone: 0, revision: 2 }));
+  const added: ResourcePayloads['resources:addToInstance'][] = [], retries: ResourcePayloads['resources:download'][] = [];
+  const bridge = {
+    handshake: async () => success({ selectedVersion: 1, sessionId: crypto.randomUUID(), capabilities: ['roots.v1', 'instances.v1', 'accounts.v1', 'accounts.online.v1', 'multiplayer.v1', 'settings.v1', 'downloads.v1', 'resources.v1'] }),
+    listRoots: async () => { rootReads++; return success({ items: [{ rootId, label: 'Removable', available }] }); },
+    listAccounts: async () => success({ items: [{ accountId: offline, kind: 'offline', displayName: 'Offline', gameName: 'Offline', ready: true }] }),
+    onlineAccounts: async action => {
+      if (action.kind === 'beginMicrosoft') { starts++; return new Promise<OnlineAccountsResult>(resolve => { finishLogin = resolve; }); }
+      if (action.kind === 'cancelMicrosoft') { finishLogin?.({ contractVersion: 1, ok: false, requestId: crypto.randomUUID(), error: 'CANCELLED' }); finishLogin = undefined; }
+      if (onlineTimeout) return { contractVersion: 1, ok: false, requestId: crypto.randomUUID(), error: 'TIMEOUT' };
+      return accountView();
+    },
+    multiplayer: async input => { if (input.action === 'configure') relay = input.relay;
+      return success({ supported: true, engineInstalled: true, games: [], room: null, relay }); },
+    getSettings: async () => success(settings()),
+    updateSettings: async (id, payload) => {
+      if (payload.expectedRevision !== revision) return profileFailure<'settings:update'>(id, 'REVISION_CONFLICT', id);
+      memory = payload.patch.memoryMiB ?? memory; revision++; return success(settings());
+    },
+    getDownloadSettings: async () => success({ revision, ...downloads }),
+    updateDownloadSettings: async (id, payload) => {
+      if (payload.expectedRevision !== revision) return profileFailure<'settings:downloadsUpdate'>(id, 'REVISION_CONFLICT', id);
+      downloads = payload.preferences; revision++; return success({ revision, ...downloads });
+    },
+    listInstances: async () => success({ items: instances }),
+    listInstancesV2: async () => ({ contractVersion: 2, requestId: crypto.randomUUID(), ok: true, data: { items: [] } }),
+    listTasks: async query => success({ items: tasks.filter(t => !query.state || query.state === t.state) }),
+    getTask: async id => success({ snapshot: tasks.find(t => t.taskId === id)! }),
+    resourceLibrary: async () => success({ items: rows }),
+    searchResources: async query => {
+      queries.push(query);
+      const total = query.kind === 'mod' ? 21 : query.kind === 'shader' && emptyShaders ? 0 : 1;
+      return success({ offset: query.offset, total, items: Array.from({ length: Math.min(20, Math.max(0, total - query.offset)) }, (_, i) =>
+        ({ kind: query.kind, projectId: 'Project' + i, title: query.kind + (i + query.offset), author: 'Fixture', downloads: 0, description: '' })) });
+    },
+    addResourceToInstance: async input => { added.push(input); return success({ instanceId: input.instanceId }); },
+    downloadResource: async (_id, input) => { retries.push(input); return success({ taskId: crypto.randomUUID() }); },
+  } satisfies Partial<LauncherBridge>;
+  Object.defineProperty(window, 'oucl', { value: bridge });
+  const react = createRoot(element('#root')); react.render(<App />);
+  await until(() => rootReads && document.querySelector('.first-run-guide'), 'Initial root read');
+  async function recheck() {
+    if (!document.querySelector('.first-run-guide')) await button('.first-run-reopen', m.firstRunReopen);
+    const before = rootReads; await button('.first-run-guide button', m.firstRunRetry);
+    await until(() => rootReads > before, 'Home did not read roots');
+  }
+  await recheck(); check(!useLauncher.getState().rootId, 'Disconnected root');
+  available = true; await recheck();
+  await until(() => document.querySelectorAll('.instance-item').length === 2, 'Reconnected instances');
+  element<HTMLButtonElement>(`[data-instance-id="${instances[1]!.instanceId}"]`).click();
+  edit(element<HTMLSelectElement>('.account-chooser select'), online); await delay(20);
+  available = false; await recheck(); available = true; await recheck();
+  await until(() => element('.selected-instance').textContent?.includes('Second'), 'Explicit instance lost on reconnection');
+  onlineTimeout = true; await recheck();
+  await until(() => element('.account-chooser').textContent?.includes(m.onlineAccountReadIncomplete), 'Missing account status');
+  check(element<HTMLSelectElement>('.account-chooser select').value === online && element<HTMLButtonElement>('.launch-controls .primary').disabled, 'Identity changed on timeout');
+  onlineTimeout = false; await recheck(); await until(() => !element<HTMLButtonElement>('.launch-controls .primary').disabled, 'Identity did not recover');
+  check(useLauncher.getState().accountId === online, 'Online role lost');
+  signedOut = true; await recheck(); await until(() => useLauncher.getState().accountId === offline, 'Confirmed sign-out');
+
+  top('tools'); await tools(m.uiAccountCenter); await button('.online-accounts button', m.microsoftSignIn);
+  await tools(m.uiSkinCenter); await tools(m.uiAccountCenter);
+  await button('.online-accounts button', m.microsoftCancel); await button('.online-accounts button', m.microsoftSignIn);
+  check(starts === 2, 'Could not start a new login'); await button('.online-accounts button', m.microsoftCancel);
+  await tools(m.uiMultiplayerCenter); const address = 'tcp://relay.example.net:11010';
+  const input = element<HTMLInputElement>('input[placeholder^="tcp://"]'); const fields = input.closest('details')!;
+  fields.open = true;
+  for (let i = 1; i <= address.length; i++) { edit(input, address.slice(0, i)); await delay(0); }
+  edit(fields.querySelectorAll('input')[1]!, 'A'.repeat(43) + '='); await delay(0);
+  edit(fields.querySelectorAll('input')[2]!, 'stun.example.net:3478'); await button('details button', room.relaySave);
+  check((relay as MultiplayerRelay | null)?.address === address, 'Relay inputs lost');
+
+  top('settings');
+  const mib = element<HTMLInputElement>('.memory-exact input'); const source = element<HTMLSelectElement>('.download-settings select');
+  const save = (selector: string) => button(selector + ' .save-row button', m.uiSave);
+  edit(mib, '4096'); edit(source, 'bmclapi'); await save('.download-settings'); await until(() => downloads.source === 'bmclapi', 'Mirror save');
+  check(mib.value === '4096', 'Memory draft overwritten');
+  edit(source, 'official'); await save('.settings-launch:not(.download-settings)'); await until(() => memory === 4096, 'Memory save');
+  check(source.value === 'official', 'Download draft overwritten'); await save('.download-settings');
+  await until(() => downloads.source === 'official', 'Second source save');
+  edit(mib, '5120'); await delay(20); memory = 3072; revision++; await useLauncher.getState().refreshSettings();
+  await button('.settings-launch:not(.download-settings) [role=alert] button', m.settingsKeep);
+  await save('.settings-launch:not(.download-settings)'); await until(() => memory === 5120, 'Conflict choice was lost');
+
+  top('downloads');
+  for (const [label, kind] of [[m.uiResourcepacks, 'resourcepack'], [m.uiShaders, 'shader'], [m.uiShaders, 'shader']] as const) {
+    await tab(m.uiMods); await until(() => queries.at(-1)?.kind === 'mod', 'Mod search');
+    if (queries.at(-1)?.offset === 0) await button('.pagination button', m.uiNext);
+    await until(() => queries.at(-1)?.offset === 20, 'Second page');
+    await tab(label);
+    await until(() => queries.at(-1)?.kind === kind && queries.at(-1)?.offset === 0, 'Wrong category offset');
+    await until(() => emptyShaders && kind === 'shader' ? document.querySelector('.resource-list .empty-state') || document.body.textContent?.includes(m.uiNoResults)
+      : [...document.querySelectorAll('.resource-row strong')].some(el => el.textContent === kind + '0'), 'Incorrect category results');
+    if (kind === 'shader') emptyShaders = true;
+  }
+  await tab(m.uiLibrary);
+  const articles = [...document.querySelectorAll<HTMLElement>('.library-item')];
+  for (const [i, row] of rows.entries()) {
+    const article = articles.find(a => a.querySelector('strong')?.textContent === row.title)!;
+    const click = async (text: string) => { const b = [...article.querySelectorAll('button')].find(b => b.textContent === text); check(b && !b.disabled, text); b.click(); await delay(20); };
+    if (i < 2) {
+      await click(m.resourceAttach); check(article.textContent?.includes('Second') && added.length === i, 'Explicit target confirmation');
+      await click(m.resourceConfirmAttach); check(added[i]?.taskId === row.taskId && added[i]?.instanceId === instances[1]!.instanceId && added[i]?.expectedRevision === 7, 'Wrong published target');
+      check(article.textContent?.includes(m.resourceAttached), 'No result');
+    } else if (i === 2) {
+      await click(m.uiRetry); check(retries[0]?.fileId === row.fileId && retries[0]?.versionId === row.versionId && retries[0]?.projectId === row.projectId, 'Retry payload changed');
+    } else check(![...article.querySelectorAll('button')].some(b => b.textContent === m.uiRetry), 'Uncertain publication allowed');
+  }
+  react.unmount();
+}

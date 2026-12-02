@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import { createExecution, controlTask } from '../../core/task/machine.js';
+import { createExecution, controlTask, applyWorkerEvent } from '../../core/task/machine.js';
 import type { Execution } from '../../core/task/machine.js';
 import { UUID_PATTERN } from '../../shared/contracts/handshake.js';
 import { StorageError } from './files.js';
@@ -221,7 +221,13 @@ export class TaskTable {
         if (typeof row.id !== 'string' || typeof row.owner_id !== 'string') throw new StorageError('NEEDS_RECOVERY');
         const task = this.get(row.owner_id, row.id);
         if (!task) throw new StorageError('NEEDS_RECOVERY');
-        const recovered = controlTask(task.execution, 'interrupted').execution;
+        let recovered = controlTask(task.execution, 'interrupted').execution;
+        // Launch admissions which never started have no external side effect to recover or replay.
+        if ((task.kind === 'launch' || task.kind === 'stop') && task.execution.attempt === 0
+          && (task.execution.state === 'queued' || task.execution.state === 'cancelling')) {
+          const cancelling = controlTask(task.execution, 'cancel').execution;
+          recovered = applyWorkerEvent(cancelling, { kind: 'cleaned', attempt: 0, sequence: cancelling.lastSequence + 1 }).execution;
+        }
         if (recovered !== task.execution) this.db.prepare('UPDATE tasks SET execution=? WHERE id=?').run(JSON.stringify(recovered), row.id);
       }
       const accepted = new Set<string>();

@@ -239,6 +239,9 @@ export const MESSAGES = {
   uiChooseAnnouncement: '从左侧选择一条公告查看完整内容。',
 
   resourceNetworkFailed: '资源服务暂时不可用，请检查网络后重试。',
+  resourceDiskFull: '磁盘空间不足，请释放游戏目录所在磁盘的空间后重试。', resourceDiskPermission: '无法写入资源，请检查目标目录的写入权限。',
+  resourceFileExists: '目标实例中已有同名文件，原文件已保留。', resourceAttach: '添加到实例', resourceConfirmAttach: '确认添加', resourceCancelAttach: '取消',
+  resourceAttachTarget: '目标实例', resourceAttached: '已添加到', resourceChooseIsolated: '请先选择一个已就绪的隔离实例。',
   resourceRateLimited: '资源服务请求较多，请稍后重试。',
   resourceHashMismatch: '文件校验失败，未加入资源库，请重新下载。',
   settingsConflict: '设置已被更新，请重新读取后保存。',
@@ -326,6 +329,9 @@ export const MESSAGES = {
   accountsTitle: '离线账户', accountNickname: '显示昵称', accountGameName: '游戏名', accountCreate: '创建档案', accountCreating: '正在保存…',
   accountSelect: '选择离线账户', accountEmpty: '还没有离线档案', offlineNotice: '离线账户仅用于离线游戏，不代表正版登录。',
   launchFailed: '游戏未能正常启动，请检查 Java 和实例文件。', javaIncompatible: '所选 Java 与此版本不匹配，请选择该版本需要的 64 位 Java。',
+  settingsDraftConflict: '这组设置已在其他位置修改。请重新载入，或确认保留本次编辑后再保存。',
+  settingsReload: '载入已保存值', settingsKeep: '保留我的编辑',
+  onlineAccountReadIncomplete: '账号列表读取未完成，请重新检查。暂未确认的角色无法启动游戏。',
   chooseAccountFirst: '请先创建并选择离线账户。', dependencyMissing: '启动文件或模组依赖不完整，或模组兼容性暂无法确认。请检查实例文件和模组检查结果。', memoryInvalid: '当前电脑无法安全分配所需的游戏内存。',
   instanceBusy: '此游戏目录正在使用中，请先退出正在运行的游戏。', instanceChanged: '实例信息已改变，请刷新后重试。',
   stopUnsupported: '无法安全请求正常退出，请在游戏内退出；强制结束需要另行确认。', stopConfirmation: '请先保存游戏进度，并明确确认强制结束。',
@@ -361,3 +367,8 @@ export const MOD_ISSUE_MESSAGES: Readonly<Record<string, string>> = {
   UNSAFE_ARCHIVE: 'JAR 包含不安全的条目结构。', SCAN_TIMEOUT: 'JAR 读取超过时间限制。', ARCHIVE_IO: '无法完整读取文件。',
 };
 
+
+export function memoryLimitDetail(requested: number, maximum: number): string {
+  return maximum < 512 ? `本次配置 ${requested} MiB，本机可用上限 ${maximum} MiB，低于最低要求 512 MiB。`
+    : `本次配置 ${requested} MiB，本机允许 512–${maximum} MiB。`;
+}

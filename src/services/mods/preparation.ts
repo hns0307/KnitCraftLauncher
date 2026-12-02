@@ -1,3 +1,4 @@
+import { blocksInstanceWrite } from '../launch/occupancy.js';
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { checkLocalMods } from '../../core/mods/check.js';
@@ -37,7 +38,7 @@ export interface ModPreparationProgress { stage: 'checking' | 'downloading' | 'v
 export class ModPreparationError extends ModContractError {
   constructor(code: ModCode, readonly assessment?: ModPreparationAssessment) { super(code); this.name = 'ModPreparationError'; }
 }
-type Repository = Pick<StorageClient, 'readInstallation' | 'readModPlan' | 'readGameSessions'>;
+type Repository = Pick<StorageClient, 'readInstallation' | 'readModPlan' | 'readGameSessions'> & Partial<Pick<StorageClient, 'get'>>;
 interface Dependencies {
   planner: Pick<ModInstallPlanner, 'plan'>; library: Pick<ModLibraryReader, 'read'>;
   inspections: Pick<ModInspectionService, 'check'>; inventory: Pick<ModInventoryService, 'scan'>;
@@ -84,8 +85,7 @@ export class ModInstallPreparation {
   }
   private async idle(rootId: string, context: ModInventoryContext): Promise<void> {
     const sessions = await this.storage.readGameSessions();
-    if (sessions?.data.items.some(item => item.rootId === rootId && item.snapshot.instanceId === context.instanceId
-      && item.snapshot.state !== 'exited')) throw new ModContractError('INSTANCE_BUSY');
+    if (await blocksInstanceWrite(sessions?.data, this.storage, rootId, context.instanceId)) throw new ModContractError('INSTANCE_BUSY');
     try { await lstat(path.join(path.dirname(context.modsDirectory), 'oucl.session.lock')); }
     catch (error) { if (hasCode(error, 'ENOENT')) return; throw error; }
     throw new ModContractError('INSTANCE_BUSY');

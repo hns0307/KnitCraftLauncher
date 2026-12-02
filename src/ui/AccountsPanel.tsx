@@ -5,7 +5,7 @@ import { useLauncher } from './launcher-state.js';
 
 /** Account selection and creation share the real offline profile projection. */
 export function AccountsPanel({ enabled, onManage }: { enabled: boolean; onManage?: () => void }) {
-  const { accounts, accountId, selectAccount, refreshProfiles } = useLauncher();
+  const { accounts, accountId, selectAccount, refreshProfiles, profileError } = useLauncher();
   const [expanded, setExpanded] = useState(false); const [nickname, setNickname] = useState(''); const [gameName, setGameName] = useState('');
   const [saving, setSaving] = useState(false); const [error, setError] = useState<MessageKey>(); const request = useRef<string | undefined>(undefined);
   async function create(): Promise<void> {
@@ -19,6 +19,7 @@ export function AccountsPanel({ enabled, onManage }: { enabled: boolean; onManag
   return <div className="account-chooser"><label className="field-label">{MESSAGES.accountSelect}<select disabled={!enabled} aria-label={MESSAGES.accountSelect} value={accountId ?? ''} onChange={e => { selectAccount(e.target.value || undefined); }}>
     {!accounts.length && <option value="">{MESSAGES.accountEmpty}</option>}{accounts.map(a => <option key={a.accountId} value={a.accountId} disabled={!a.ready}>{a.displayName} · {a.gameName || MESSAGES.uiMicrosoft}</option>)}
     </select></label><button className="text-button" disabled={!enabled} aria-expanded={expanded} onClick={() => { setExpanded(!expanded); }}>{MESSAGES.uiAddAccount}</button>
+    {profileError && <p role="status">{MESSAGES.onlineAccountReadIncomplete}</p>}
     {onManage && <button className="text-button" onClick={onManage}>{MESSAGES.uiAccountCenter}</button>}
     {expanded && <form className="account-form" onSubmit={e => { e.preventDefault(); void create(); }}>
       <label>{MESSAGES.accountNickname}<input maxLength={80} value={nickname} onChange={e => { setNickname(e.target.value); request.current = undefined; }} /></label>

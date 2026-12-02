@@ -32,7 +32,9 @@ async function run(window) {
       return { connected: !!document.querySelector('[data-status="connected"]'), bridgeKeys: Object.keys(window.oucl), nodeAbsent: typeof require === 'undefined' && typeof process === 'undefined', result };
     })()`);
     assert.ok(renderer.connected);
-    assert.deepEqual([...renderer.bridgeKeys].sort(), ['cancelModPlan', 'catalog', 'checkMods', 'chooseDesktopIcon', 'chooseJava', 'chooseRoot', 'confirmModPlan', 'controlTask', 'createInstance', 'createLoaderInstance', 'createOfflineAccount', 'deleteForumDraft', 'downloadResource', 'getDesktop', 'getDownloadSettings', 'getModPlan', 'getSession', 'getSettings', 'getTask', 'handshake', 'launchGame', 'listAccounts', 'listInstances', 'listInstancesV2', 'listMods', 'listRoots', 'listSessions', 'listTasks', 'loaderVersions', 'modInstallState', 'modReport', 'openInstanceFolder', 'openResourceLibrary', 'planMod', 'resourceIcon', 'resourceLibrary', 'resourceVersions', 'saveForumDraft', 'searchResources', 'stopGame', 'subscribeTask', 'updateAppearance', 'updateDownloadSettings', 'updateSettings']);
+    const expectedKeys = JSON.parse(process.env.OUCL_SMOKE_BRIDGE_KEYS);
+    assert.ok(expectedKeys.includes('handshake'));
+    assert.deepEqual([...renderer.bridgeKeys].sort(), expectedKeys.sort());
     assert.ok(renderer.nodeAbsent);
     const modErrors = await window.webContents.executeJavaScript(`(async () => {
       const id = crypto.randomUUID();
@@ -43,7 +45,13 @@ async function run(window) {
     })()`);
     assert.deepEqual(modErrors.map(reply => reply.ok ? 'unexpected-success' : reply.error.code), ['INVALID_ARGUMENT', 'ROOT_UNAVAILABLE', 'ROOT_UNAVAILABLE', 'ROOT_UNAVAILABLE', 'ROOT_UNAVAILABLE', 'ROOT_UNAVAILABLE']);
     assert.equal(renderer.result.ok, true);
-    assert.deepEqual(renderer.result.data.capabilities, ['roots.v1', 'catalog.v1', 'instances.v1', 'instances.v2', 'instance-folders.v1', 'tasks.v1', 'downloads.v1', 'java.v1', 'accounts.v1', 'settings.v1', 'desktop.v1', 'game.v1', 'sessions.v1', 'resources.v1', 'loaders.v1', 'mods.v1']);
+    // The smoke profile has no game root or private distribution configuration.
+    const capabilities = ['roots.v1', 'catalog.v1', 'tools.isolated.v1', 'distribution.preview.v1', 'instances.v1', 'instances.v2',
+      'instance-folders.v1', 'tasks.v1', 'downloads.v1', 'java.v1', 'accounts.v1', 'settings.v1', 'accounts.online.v1', 'skin.v1',
+      'web-extensions.v1', 'desktop.v1', 'game.v1', 'sessions.v1', 'resources.v1', 'loaders.v1', 'mods.v1', 'task-targets.v1',
+      'packs.fixed-preview.v1', 'mods-maintenance-preview.v1'];
+    if (process.platform === 'win32' && process.arch === 'x64') capabilities.push('multiplayer.v1');
+    assert.deepEqual([...renderer.result.data.capabilities].sort(), capabilities.sort());
     await window.webContents.executeJavaScript(`(async () => {
       document.querySelector('.account-chooser .text-button').click(); await new Promise(resolve=>setTimeout(resolve,80));
       const fields = document.querySelectorAll('.account-form input');
@@ -81,20 +89,34 @@ async function run(window) {
     const directory = path.resolve(process.env.OUCL_SMOKE_REPORT_DIRECTORY ?? 'docs/validation/DOWNLOADS-mod/electron');
     await mkdir(directory, { recursive: true });
     await writeFile(path.join(directory, 'window.png'), frame.toPNG());
-    for (const [index, name] of [[0, 'home'], [1, 'downloads'], [2, 'forum'], [3, 'settings']]) {
-      await window.webContents.executeJavaScript(`document.querySelectorAll('.top-nav button')[${index}].click()`);
-      await new Promise(resolve => setTimeout(resolve, 120));
-      await writeFile(path.join(directory, `${name}.png`), (await window.webContents.capturePage()).toPNG());
+    const pages = { home: '.character-card', downloads: '.download-tabs', announcements: '.forum-view', tools: '.feature-center-tabs', settings: '.settings-grid' };
+    async function openPage(name) {
+      const selector = JSON.stringify(`.top-nav button[data-page="${name}"]`);
+      await window.webContents.executeJavaScript(`document.querySelector(${selector}).click()`);
+      const shown = await window.webContents.executeJavaScript(`(async () => {
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline) {
+          const button = document.querySelector(${selector});
+          if (button.getAttribute('aria-current') === 'page' && button.textContent === document.querySelector('main h1')?.textContent
+            && document.querySelector(${JSON.stringify(pages[name])})?.getClientRects().length > 0) return true;
+          await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        return false;
+      })()`);
+      assert.ok(shown, name);
+    }
+    for (const name of Object.keys(pages)) {
+      await openPage(name);
+      await writeFile(path.join(directory, `${name === 'announcements' ? 'forum' : name}.png`), (await window.webContents.capturePage()).toPNG());
       const overflow = await window.webContents.executeJavaScript('document.documentElement.scrollWidth > innerWidth'); assert.equal(overflow, false, name);
     }
-    await window.webContents.executeJavaScript(`document.querySelectorAll('.top-nav button')[3].click(); document.querySelectorAll('.setting-row input')[0].focus()`);
     const settings = await window.webContents.executeJavaScript(`(async()=>{
       const old = await window.oucl.getSettings(); const changed = await window.oucl.updateSettings(crypto.randomUUID(), {expectedRevision:old.data.revision,patch:{memoryMiB:1024,isolationDefault:false}});
       const stale = await window.oucl.updateSettings(crypto.randomUUID(), {expectedRevision:old.data.revision,patch:{memoryMiB:2048}});
       return {changed, stale, actual:await window.oucl.getSettings()};
     })()`);
     assert.equal(settings.changed.ok,true); assert.equal(settings.stale.error.code,'REVISION_CONFLICT'); assert.equal(settings.actual.data.memoryMiB,1024);
-    window.setSize(720, 520); await window.webContents.executeJavaScript(`document.querySelectorAll('.top-nav button')[0].click()`); await new Promise(resolve=>setTimeout(resolve,150));
+    window.setSize(720, 520); await openPage('home'); await new Promise(resolve=>setTimeout(resolve,150));
     assert.equal(await window.webContents.executeJavaScript('document.documentElement.scrollWidth > innerWidth'),false);
     await writeFile(path.join(directory,'small-window.png'),(await window.webContents.capturePage()).toPNG());
     const report = {
@@ -106,7 +128,7 @@ async function run(window) {
       rootsList: 'PASS', directoryButtonRendered: true, nativePickerSelected: false,
       officialCatalogLoaded: !offlineCatalog, localCatalogFixture: offlineCatalog, visibleCatalogItems: catalog.count, firstCatalogVersion: catalog.first,
       versionSelectionRendered: confirmation.selected, loaderChoices: confirmation.loaderChoices, installationBlockedWithoutRoot: confirmation.disabledWithoutRoot,
-      fourPagesRendered: true, smallWindowNoHorizontalOverflow: true, settingsSaveAndConflict: true,
+      pagesRendered: Object.keys(pages), smallWindowNoHorizontalOverflow: true, settingsSaveAndConflict: true,
       packagedPayload: false,
     };
     await writeFile(path.join(directory, 'smoke.json'), JSON.stringify(report, null, 2));

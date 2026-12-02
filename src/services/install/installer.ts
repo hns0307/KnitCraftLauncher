@@ -1,5 +1,6 @@
 import type { DownloadSpec, TransferOptions } from '../download/types.js';
 import type { ObjectRef } from '../objects/store.js';
+import { ResourceContractError } from '../../shared/contracts/resources.js';
 import type { ResourceRecord } from '../storage/resources.js';
 import { createHash } from 'node:crypto';
 import { lstat, mkdtemp, rename } from 'node:fs/promises';
@@ -167,6 +168,20 @@ export class InstallerService {
     const runtime = await this.resources();
     return runtime.coordinator.request(spec, { consumerId: taskId, ...options }).result;
   }
+  /** Bind an instance import to the shared object's current provenance and verify the staged bytes too. */
+  async verifiedResourceFile(rootId: string, record: ResourceRecord) {
+    const runtime = await this.resources();
+    const object = await runtime.objects.lookup(record.spec.expected, record.spec.anchor);
+    if (runtime.rootId !== rootId || !record.downloaded || !object || !record.object
+      || object.digest !== record.object.digest || object.sourceKey !== record.object.sourceKey || object.size !== record.size) throw new ResourceContractError('HASH_MISMATCH');
+    const directory = path.join(runtime.dataDirectory, 'store', 'objects', 'sha256', object.digest.slice(0, 2));
+    await guardDirectory(directory);
+    return { file: path.join(directory, object.digest), verify: async (file: string) => {
+      const hash = await runtime.hashes.hash(file, { maximumBytes: record.size });
+      if (hash.size !== record.size || hash.sha1 !== record.fileId || hash.sha256 !== object.digest) throw new ResourceContractError('HASH_MISMATCH');
+    } };
+  }
+
   /** Publishes a verified resource into its fixed task namespace; no instance files are touched. */
   async materializeResource(record: ResourceRecord, object: ObjectRef): Promise<void> {
     const runtime = await this.resources(); const library = await ensureChildDirectory(runtime.dataDirectory, 'resource-library');

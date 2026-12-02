@@ -1,3 +1,4 @@
+import { blocksInstanceWrite } from '../launch/occupancy.js';
 import { constants } from 'node:fs';
 import { chmod, copyFile, link, lstat, mkdir, open, rename, unlink } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -22,7 +23,7 @@ import { plannedModFacts, platformFacts } from './facts.js';
 import type { ModArchiveScan } from './archive.js';
 
 type Repository = Pick<StorageClient, 'readInstallation' | 'readInstance' | 'writeInstance' | 'readInstances' | 'writeInstances'
-  | 'readModPlan' | 'readModTransaction' | 'writeModTransaction' | 'readGameSessions'>;
+  | 'readModPlan' | 'readModTransaction' | 'writeModTransaction' | 'readGameSessions'> & Partial<Pick<StorageClient, 'get'>>;
 export type ModTransactionCheckpoint = 'staged' | 'linked' | 'instance-published';
 interface Dependencies {
   context: (instanceId: string, signal?: AbortSignal) => Promise<ModInventoryContext>;
@@ -64,7 +65,7 @@ export class ModTransactionService {
   }
   private async idle(record: ModTransaction): Promise<void> {
     const sessions = await this.storage.readGameSessions();
-    if (sessions?.data.items.some(item => item.rootId === record.rootId && item.snapshot.instanceId === record.instanceId && item.snapshot.state !== 'exited')) throw new ModContractError('INSTANCE_BUSY');
+    if (await blocksInstanceWrite(sessions?.data, this.storage, record.rootId, record.instanceId)) throw new ModContractError('INSTANCE_BUSY');
   }
   private async claim(lock: string, token: string, recovery = false): Promise<void> {
     if (recovery && (await readRegular(lock, 100))?.toString('utf8') === token) return;

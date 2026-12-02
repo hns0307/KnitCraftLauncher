@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import type { AccountSummary, SettingsSummary } from '../shared/contracts/profiles.js';
 import type { OnlineAccountSummary } from '../shared/contracts/online-accounts.js';
 
+import type { RootSummary } from '../shared/contracts/roots.js';
+
 export type LauncherAccount = AccountSummary | OnlineAccountSummary;
 import type { InstanceSummary, TaskSnapshot } from '../shared/contracts/instances.js';
 import type { InstanceLoaderIdentity } from '../shared/contracts/instances-v2.js';
@@ -11,7 +13,8 @@ import { rendererTaskReads, TaskQuerySession } from './task-query.js';
 export type Page = 'home' | 'downloads' | 'announcements' | 'settings' | 'tools';
 interface LauncherState {
   page: Page; setPage(page: Page): void; rootId: string | undefined; setRoot(rootId: string | undefined): void;
-  accounts: LauncherAccount[]; accountId: string | undefined; selectAccount(id: string | undefined): void;
+  roots: RootSummary[]; rootError: MessageKey | undefined; refreshRoots(): Promise<void>;
+  profileError: MessageKey | undefined; accounts: LauncherAccount[]; accountId: string | undefined; selectAccount(id: string | undefined): void;
   instances: InstanceSummary[]; instanceId: string | undefined; selectInstance(id: string): void;
   instanceLoaders: Record<string, InstanceLoaderIdentity>;
   tasks: TaskSnapshot[]; settings: SettingsSummary | undefined; error: MessageKey | undefined;
@@ -22,31 +25,53 @@ interface LauncherState {
 }
 let generation = 0;
 let profileGeneration = 0;
+let rootGeneration = 0;
+const selectedInstances = new Map<string, string>();
 const pendingTaskReads = new Set<string>();
 let current: { rootId: string; session: TaskQuerySession; busy: boolean; generation: number } | undefined;
 /** Shared renderer projections survive navigation. IO remains behind the narrow preload bridge. */
 export const useLauncher = create<LauncherState>((set, get) => ({
   page: 'home', setPage: page => { set({ page }); }, rootId: undefined,
   setRoot: rootId => { if (rootId !== get().rootId) {
+    const prior = get();
+    if (prior.rootId && prior.instanceId) selectedInstances.set(prior.rootId, prior.instanceId);
     generation++; current = undefined;
-    set({ rootId, instances: [], instanceLoaders: {}, instanceId: undefined, tasks: [], tasksComplete: false, instancesComplete: false,
+    set({ rootId, instances: [], instanceLoaders: {}, instanceId: rootId ? selectedInstances.get(rootId) : undefined, tasks: [], tasksComplete: false, instancesComplete: false,
       historyComplete: false, historyRestarted: false, historyBrowsing: false, gameListBusy: false, gameListError: undefined, taskQueryErrors: {} });
   } },
-  accounts: [], accountId: undefined, selectAccount: accountId => { set({ accountId }); },
+  roots: [], rootError: undefined,
+  refreshRoots: async () => {
+    const revision = ++rootGeneration;
+    try {
+      const result = await window.oucl?.listRoots();
+      if (revision !== rootGeneration) return;
+      if (!result?.ok) { set({ rootError: result?.error.messageKey ?? 'rootsUnavailable' }); return; }
+      set({ roots: result.data.items, rootError: undefined });
+      const available = result.data.items.filter(item => item.available);
+      get().setRoot(available.find(item => item.rootId === get().rootId)?.rootId ?? available[0]?.rootId);
+    } catch { if (revision === rootGeneration) set({ rootError: 'rootsUnavailable' }); }
+  },
+  profileError: undefined, accounts: [], accountId: undefined, selectAccount: accountId => { set({ accountId }); },
   instances: [], instanceLoaders: {}, instanceId: undefined, selectInstance: instanceId => { set({ instanceId }); }, tasks: [], settings: undefined, error: undefined,
   tasksComplete: false, instancesComplete: false, historyComplete: false, historyRestarted: false, historyBrowsing: false, gameListBusy: false, gameListError: undefined, taskQueryErrors: {},
   refreshProfiles: async () => {
     const bridge = window.oucl;
     if (!bridge) return;
     const revision = ++profileGeneration;
-    const [result, online] = await Promise.all([bridge.listAccounts(), bridge.onlineAccounts?.({ kind: 'list' }).catch(() => undefined)]);
+    const [result, online] = await Promise.all([bridge.listAccounts().catch(() => undefined), bridge.onlineAccounts?.({ kind: 'list' }).catch(() => undefined)]);
     if (revision !== profileGeneration) return;
-    if (!result.ok) { set({ error: result.error.messageKey }); return; }
-    const accounts: LauncherAccount[] = [...result.data.items, ...(online?.ok && online.data.kind === 'accounts' ? online.data.items : [])];
-    set({ accounts, accountId: accounts.some(account => account.ready && account.accountId === get().accountId)
-      ? get().accountId : accounts.find(account => account.ready)?.accountId });
+    const prior = get();
+    const onlineItems = online?.ok && online.data.kind === 'accounts' ? online.data.items : undefined;
+    const accounts: LauncherAccount[] = [
+      ...(result?.ok ? result.data.items : prior.accounts.filter(item => item.kind === 'offline').map(item => ({ ...item, ready: false as const }))),
+      ...(onlineItems ?? prior.accounts.filter(item => item.kind !== 'offline').map(item => ({ ...item, ready: false }))),
+    ];
+    const selected = accounts.find(item => item.accountId === prior.accountId);
+    const missingOnline = !!bridge.onlineAccounts && !onlineItems;
+    set({ accounts, accountId: selected?.accountId ?? accounts.find(item => item.ready)?.accountId,
+      profileError: !result?.ok ? result?.error.messageKey ?? 'unavailable' : missingOnline ? 'onlineAccountUnavailable' : undefined });
   },
-  refreshSettings: async () => { if (!window.oucl) return; const result = await window.oucl.getSettings(); if (result.ok) set({ settings: result.data }); else set({ error: result.error.messageKey }); },
+  refreshSettings: async () => { if (!window.oucl) return; const result = await window.oucl.getSettings(); if (result.ok) { if (result.data.revision >= (get().settings?.revision ?? 0)) set({ settings: result.data }); } else set({ error: result.error.messageKey }); },
   refreshGame: async () => {
     const rootId = get().rootId, bridge = window.oucl; if (!bridge || !rootId || current?.busy) return;
     set({ historyBrowsing: false });
@@ -75,7 +100,7 @@ export const useLauncher = create<LauncherState>((set, get) => ({
       const instances = [...instanceMap.values()];
       const tasks = new Map(get().tasks.map(item => [item.taskId.toLowerCase(), item]));
       for (const item of view.tasks) if (item.revision >= (tasks.get(item.taskId.toLowerCase())?.revision ?? 0)) tasks.set(item.taskId.toLowerCase(), item);
-      set({ ...view, tasks: [...tasks.values()], instances, instanceId: instances.some(item => item.instanceId === get().instanceId) ? get().instanceId
+      set({ ...view, tasks: [...tasks.values()], instances, instanceId: get().instanceId && (!view.instancesComplete || instances.some(item => item.instanceId === get().instanceId)) ? get().instanceId
         : instances.find(item => item.state === 'ready')?.instanceId ?? instances[0]?.instanceId,
       error: get().error, gameListError: view.error ? 'unavailable' : undefined });
     } catch { if (valid()) set({ gameListError: 'unavailable' }); }
