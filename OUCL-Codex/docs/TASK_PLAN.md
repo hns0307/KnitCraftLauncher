@@ -16,6 +16,8 @@
 
 ### 当前授权范围（每次开发首先核对）
 
+2026-12-02 G2 维护增量。实例概览直接进入独立任务页，焦点移至任务标题。标准版 Electron 45 渲染夹具在默认窗口和 720 × 520 窗口验证鼠标、键盘、任务列表和空状态。离线冒烟加入任务列表可见性与焦点检查。 [KnitCraftLauncher #5](https://github.com/hns0307/KnitCraftLauncher/issues/5)
+
 2026-12-02 启动器主仓库迁移。用户要求以 KnitCraftLauncher 为主仓库，将 OUCL 收为社团插件仓库并同步 Issue 和 PR 历史。验收覆盖两个发行版的清单、隔离的 Electron 冒烟、Windows EXE 打包及历史记录核对。
 
 2026-12-02 G2 维护覆盖 #42–#44、#53–#62。离线 Electron 45 验证启动器五个页面和独立的桌面交互夹具。真实 SQLite worker 验证 999/1000 条会话、重开、登记失败及任务查询。Windows 工程、运行时与依赖检查见本次维护 PR。

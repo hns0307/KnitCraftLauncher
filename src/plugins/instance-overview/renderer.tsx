@@ -8,7 +8,7 @@ function Overview() {
   const { has, sessions } = useWorkbench();
   const instance = state.instances.find(item => item.instanceId === state.instanceId);
   return instance && <InstanceOverview key={state.rootId + ':' + instance.instanceId} instance={instance} rootId={state.rootId}
-    targetsEnabled={has('task-targets.v1')} sessions={sessions} tasks={state.tasks} onOpenTasks={() => { state.setPage('downloads'); }} />;
+    targetsEnabled={has('task-targets.v1')} sessions={sessions} tasks={state.tasks} onOpenTasks={() => { state.setPage('tasks'); }} />;
 }
 
 export default [{ kind: 'slot', id: 'overview', slot: 'home.instance', component: Overview }] satisfies readonly Contribution[];

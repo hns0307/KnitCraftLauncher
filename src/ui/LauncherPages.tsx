@@ -53,7 +53,8 @@ export function LauncherDownloads({ active }: PageProps) {
 export function LauncherTasks({ active }: PageProps) {
   const { has } = useWorkbench();
   const rootId = useLauncher(state => state.rootId);
-  return active ? <TaskCenter key={rootId ?? 'no-root'} distributionExecutionEnabled={has('distribution.execute.v1')}
+  const page = useLauncher(state => state.page);
+  return active ? <TaskCenter key={rootId ?? 'no-root'} focusOnEntry={page === 'tasks'} distributionExecutionEnabled={has('distribution.execute.v1')}
     resourcesEnabled={has('resources.v1')} modsEnabled={has('mods.v1')} /> : null;
 }
 

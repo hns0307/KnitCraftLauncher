@@ -190,6 +190,50 @@ async function taskResult(window, taskId) {
   throw new Error('Task did not settle: ' + taskId);
 }
 
+async function verifyTaskCenterNavigation(window, instanceId) {
+  const run = script => window.webContents.executeJavaScript(script);
+  const instance = JSON.stringify(`.instance-item[data-instance-id="${instanceId}"]`);
+  const open = `document.querySelector(${JSON.stringify(`[data-instance-overview="${instanceId}"] .section-heading button`)})`;
+  const defaultSize = window.getSize();
+  window.webContents.focus();
+  try {
+    for (const [width, height] of [defaultSize, [720, 520]]) {
+      window.setSize(width, height);
+      await until(window, `window.outerWidth === ${width} && window.outerHeight === ${height}`);
+      for (const input of ['mouse', 'keyboard']) {
+        await run(`document.querySelector(${instance}).click()`);
+        await until(window, `${open}?.getClientRects().length`);
+        if (input === 'mouse') {
+          const point = await run(`(() => {
+            const button = ${open};
+            button.scrollIntoView({ block: 'center' });
+            const { x, y, width, height } = button.getBoundingClientRect();
+            return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+          })()`);
+          window.webContents.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 });
+          window.webContents.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 });
+        } else {
+          await run(`${open}.focus()`);
+          window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
+          window.webContents.sendInputEvent({ type: 'char', keyCode: 'Enter' });
+          window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
+        }
+        await until(window, `document.activeElement?.matches('[data-task-center] h2')
+          && document.activeElement.textContent === document.querySelector('main h1')?.textContent`);
+        const visible = await run(`(() => {
+          const row = document.querySelector('[data-task-center] .install-task');
+          if (!row) return false;
+          const { x, y, width } = row.getBoundingClientRect();
+          return row.contains(document.elementFromPoint(x + width / 2, y + 2));
+        })()`);
+        assert.ok(visible, `First task row visible at ${width}x${height} after ${input} navigation`);
+      }
+    }
+  } finally {
+    window.setSize(...defaultSize);
+  }
+}
+
 async function verifyVanilla(window) {
   const run = script => window.webContents.executeJavaScript(script);
   const choose = dialog.showOpenDialog;
@@ -239,6 +283,7 @@ async function verifyVanilla(window) {
     await run("document.querySelector('[data-plugin-recovery]').click()");
     await until(window, "!document.querySelector('.campus-topbar') && " + task);
   }
+  await verifyTaskCenterNavigation(window, instanceId);
   assert.equal(minecraft.deniedRequests(), 0);
   await writeFile(path.join(process.env.OUCL_SMOKE_PROFILE, 'smoke-game.json'), JSON.stringify({
     rootId: root.rootId, instanceId, accountId, taskId: install.data.taskId, sessionId,
