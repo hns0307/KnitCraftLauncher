@@ -35,6 +35,8 @@ preload 为请求添加 `contractVersion: 1` 和 UUID `requestId`，并校验响
 
 `webExtensions` 使用 `kind` 分派，成功返回带 `revision` 的快照。 `state` 可在面板可见时轮询，`layout` 上报原生网页边界，`deactivate` 隐藏网页。导航与标签页操作包括 `newTab`、`open`、`navigate`、`select`、`closeTab`、`back`、`forward`、`reload` 和 `zoom`。收藏、弹窗和下载使用各自的快照 ID。
 
+`external` 将当前标签已校验的完整 HTTPS 地址交给系统浏览器。`bookmark` 保留普通查询参数和锚点，并按收藏地址去重。地址含可识别的凭据字段时，收藏只保留来源和路径。`openBookmark` 按保存的地址导航。标签快照中的 `tabs[].url` 仅用于显示来源和路径。
+
 下载先进入 `confirmation`，用户确认后调用 `download`。 `prepareMod` 将验证后的 Modrinth 工件加入资源流程。 `importAddon` 需要 `downloadId`、`instanceId` 和实例 `revision`。 `installPack` 创建隔离实例，使用返回的 `packTaskId` 查询最终状态。 `skinDraft` 只生成待确认的皮肤草稿。退出应用或执行 `clearSession` 会结束网站登录 Session。详见 [web-extensions.ts](../../src/shared/contracts/web-extensions.ts)。
 
 ## 联机中心

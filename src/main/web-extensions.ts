@@ -14,7 +14,7 @@ import { WebDownloads } from '../services/web/downloads.js';
 import { WebError } from '../services/web/errors.js';
 import type { WebImportOptions } from '../services/web/imports.js';
 import { WebImports } from '../services/web/imports.js';
-import { BrowserDnsScreen, visibleUrl, websiteLabel, websiteRequestHost, websiteUrl } from '../services/web/policy.js';
+import { bookmarkUrl, BrowserDnsScreen, visibleUrl, websiteLabel, websiteRequestHost, websiteUrl } from '../services/web/policy.js';
 
 interface Options extends WebImportOptions {
   metadataDirectory: string;
@@ -333,12 +333,12 @@ class BrowserWorkspace implements WebEndpoint {
       case 'external': {
         const url = this.tab(action.tabId).url;
         if (!url) throw new WebError('URL_BLOCKED');
-        await shell.openExternal(visibleUrl(url)); break;
+        await shell.openExternal(url.href); break;
       }
       case 'bookmark': {
         const tab = this.tab(action.tabId);
         if (!tab.url) throw new WebError('URL_BLOCKED');
-        const url = visibleUrl(tab.url);
+        const url = bookmarkUrl(tab.url);
         const title = tab.data.title || tab.url.hostname;
         this.bookmarks = await this.bookmarkStore.update(items => items.some(item => item.url === url)
           ? items : [...items, { id: randomUUID(), url, title }]); this.changed(); break;

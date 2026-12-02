@@ -1,6 +1,11 @@
 import { BlockList, isIP } from 'node:net';
 
 const LOCAL_LABELS = ['localhost', 'local', 'localdomain', 'internal', 'lan', 'home', 'home.arpa', 'test', 'invalid'];
+const BOOKMARK_CREDENTIAL_KEYS = new Set([
+  'accesstoken', 'apikey', 'auth', 'authorization', 'authtoken', 'clientsecret', 'code', 'codeverifier', 'idtoken',
+  'oauthtoken', 'oauthverifier', 'password', 'refreshtoken', 'sessionid', 'sessionstate', 'sessiontoken', 'sig',
+  'signature', 'token', 'xamzcredential', 'xamzsecuritytoken', 'xamzsignature', 'xgoogcredential', 'xgoogsignature',
+]);
 
 /** Only public DNS HTTPS names can be entered into a tab or confirmed from a popup. */
 export function websiteUrl(value: string, addHttps = false): URL | undefined {
@@ -16,9 +21,24 @@ export function websiteUrl(value: string, addHttps = false): URL | undefined {
   } catch { return; }
 }
 
-/** Where no content fetch is involved, snapshots and bookmarks omit transient tokens in query strings and fragments. */
+/** Shows the origin and path of the current tab in the launcher. */
 export function visibleUrl(url: URL): string {
   return url.origin + url.pathname;
+}
+
+function hasBookmarkCredential(parameters: URLSearchParams): boolean {
+  for (const [name, value] of parameters) {
+    if (value && BOOKMARK_CREDENTIAL_KEYS.has(name.toLowerCase().replace(/[-_]/g, ''))) return true;
+  }
+  return false;
+}
+
+/** Preserves bookmark destinations and reduces recognized credential URLs to their origin and path. */
+export function bookmarkUrl(url: URL): string {
+  // OAuth fragments can be form data, and routed fragments can have a query after the route.
+  const fragmentParameters = new URLSearchParams(url.hash.slice(1).replace(/^[^=?]*\?/, ''));
+  if (hasBookmarkCredential(url.searchParams) || hasBookmarkCredential(fragmentParameters)) return visibleUrl(url);
+  return url.href;
 }
 
 const blocked = new BlockList();
