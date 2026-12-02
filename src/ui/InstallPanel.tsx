@@ -110,6 +110,8 @@ export function InstallPanel({ enabled, loadersEnabled, rootId, versionId, loade
   const availableLoader = loader === 'vanilla' || loadersEnabled && loaderKinds.includes(loader);
   const target = loader === 'vanilla' ? undefined : LOADER_INSTALL_TARGETS[loader];
   const loaderSupported = loader === 'vanilla' || !!versionId && canInstallLoaderMinecraft(loader, versionId);
+  const loadingCatalog = loader !== 'vanilla' && availableLoader && loaderSupported && loaderBusy;
+  const formError = versionId && availableLoader && !loaderSupported ? 'loaderVersionUnsupported' : error;
   const catalogMatches = loader === 'vanilla' || loaderCatalogFor === `${loader}:${versionId}`;
   const retryableTaskListed = !!acceptedTask && tasks.some(task => task.taskId === acceptedTask.taskId && canRetryInstall(task));
   useEffect(() => { setDisplayName(versionId ?? ''); clearSubmission(); setError(undefined); }, [versionId, rootId, clearSubmission]);
@@ -127,8 +129,10 @@ export function InstallPanel({ enabled, loadersEnabled, rootId, versionId, loade
   }, [acceptedTask, clearSubmission, enabled, retryableTaskListed, rootId]);
   useEffect(() => {
     setLoaderCatalogFor(undefined); setLoaderVersions([]); setLoaderVersion('');
-    if (!window.oucl || !versionId || loader === 'vanilla' || !availableLoader) { setLoaderBusy(false); return; }
-    if (!canInstallLoaderMinecraft(loader, versionId)) { setLoaderBusy(false); setError('loaderVersionUnsupported'); return; }
+    if (!window.oucl || !versionId || loader === 'vanilla' || !availableLoader || !loaderSupported) {
+      setLoaderBusy(false);
+      return;
+    }
     let active = true; setLoaderBusy(true); setError(undefined); clearSubmission();
     void window.oucl.loaderVersions({ minecraftVersion: versionId, loader }).then(result => {
       if (!active) return;
@@ -136,7 +140,7 @@ export function InstallPanel({ enabled, loadersEnabled, rootId, versionId, loade
       else { setLoaderVersions([]); setLoaderVersion(''); setError(result.error.messageKey); }
     }).catch(() => { if (active) setError('unavailable'); }).finally(() => { if (active) setLoaderBusy(false); });
     return () => { active = false; };
-  }, [loader, availableLoader, versionId, loaderRefresh, clearSubmission]);
+  }, [loader, availableLoader, loaderSupported, versionId, loaderRefresh, clearSubmission]);
   async function install(): Promise<void> {
     if (!window.oucl || !rootId || !versionId || busy || acceptedTask || !availableLoader || !loaderSupported || !catalogMatches
       || loader !== 'vanilla' && (!loaderVersion || !loaderVersions.some(item => item.loaderVersion === loaderVersion))) return;
@@ -153,7 +157,11 @@ export function InstallPanel({ enabled, loadersEnabled, rootId, versionId, loade
   if (!enabled) return null;
   return <div className="installation-column"><section className="card install-confirm" aria-labelledby="install-title"><h2 id="install-title">{MESSAGES.installTitle}</h2>
     {!versionId ? <div className="empty-state"><span className="empty-glyph">↓</span><p>{MESSAGES.installPrompt}</p></div> : <><div className="selected-version">{versionId}</div>
-      <label>{MESSAGES.uiLoader}<select value={loader} disabled={busy} onChange={event => { setLoader(event.target.value as typeof loader); clearSubmission(); }}>
+      <label>{MESSAGES.uiLoader}<select value={loader} disabled={busy} onChange={event => {
+        setLoader(event.target.value as typeof loader);
+        setError(undefined);
+        clearSubmission();
+      }}>
         <option value="vanilla">{MESSAGES.uiVanilla}</option>{!availableLoader && <option value={loader} disabled>{LOADER_NAMES[loader]} · {MESSAGES.unavailable}</option>}
         {loadersEnabled && loaderKinds.map(kind => <option key={kind} value={kind}>{LOADER_NAMES[kind]}</option>)}
       </select></label>
@@ -167,7 +175,7 @@ export function InstallPanel({ enabled, loadersEnabled, rootId, versionId, loade
       <select aria-label={MESSAGES.isolationOn} value={loader === 'vanilla' ? isolation : 'on'} disabled={busy || loader !== 'vanilla'} onChange={event => { setIsolation(event.target.value as 'on' | 'off'); clearSubmission(); }}><option value="on">{MESSAGES.isolationOn}</option><option value="off">{MESSAGES.isolationOff}</option></select>
       {loader !== 'vanilla' && <p className="storage-note">{MESSAGES.loaderUnverified}</p>}
       <p className="storage-note">{MESSAGES.installHint}</p>{!rootId && <p>{MESSAGES.chooseRootFirst}</p>}
-      <button className="primary" disabled={busy || loaderBusy || !availableLoader || !loaderSupported || !catalogMatches || !rootId || !displayName.trim() || !!acceptedTask || loader !== 'vanilla' && !loaderVersion} onClick={() => { void install(); }}>{busy || loaderBusy ? MESSAGES.installAccepting : MESSAGES.installConfirm}</button>
-    </>}{error && <p className="form-error" role="alert">{MESSAGES[error]}</p>}</section>
+      <button className="primary" disabled={busy || loadingCatalog || !availableLoader || !loaderSupported || !catalogMatches || !rootId || !displayName.trim() || !!acceptedTask || loader !== 'vanilla' && !loaderVersion} onClick={() => { void install(); }}>{busy || loadingCatalog ? MESSAGES.installAccepting : MESSAGES.installConfirm}</button>
+    </>}{formError && <p className="form-error" role="alert">{MESSAGES[formError]}</p>}</section>
   </div>;
 }
