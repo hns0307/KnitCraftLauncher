@@ -33,6 +33,21 @@ jobs:
         name: Install locked dependencies
         id: install
         run: pnpm install --frozen-lockfile
+      - name: Select a fixed NTFS volume for native distribution fixtures
+        shell: pwsh
+        run: |
+          function Test-FixedNtfs($directory) {
+            $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($directory))
+            return $drive.DriveType -eq 'Fixed' -and $drive.DriveFormat -eq 'NTFS'
+          }
+          $base = Join-Path $env:GITHUB_WORKSPACE 'tmp'
+          if (-not (Test-FixedNtfs $base)) {
+            $base = [Environment]::GetFolderPath('LocalApplicationData')
+            if (-not (Test-FixedNtfs $base)) { throw 'Native distribution tests require a fixed NTFS volume.' }
+          }
+          $fixtures = Join-Path $base ('oucl-native-' + [IO.Path]::GetRandomFileName())
+          Write-Host "Native distribution fixtures on fixed NTFS: $fixtures"
+          "OUCL_NATIVE_TEST_ROOT=$fixtures" >> $env:GITHUB_ENV
       - name: Type check, lint, test with coverage, and build
         run: pnpm check
 

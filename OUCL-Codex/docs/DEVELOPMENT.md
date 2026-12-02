@@ -55,6 +55,8 @@ G0、G1、G2 的适用条件以根规则的[审批门禁](../../AGENTS.md#2-审�
 
 `engineering-checks` 在拉取请求、`main` 更新和手动触发时运行。Windows 的 `checks` 作业执行 `pnpm check`，`windows-runtime` 作业验证 Bootstrap、Electron、存储夹具和 `pnpm package:exe`，`dependency-audit` 作业检查高危漏洞及 Windows 已安装依赖的许可证。三个作业独立报告结果。 [CI 工作流](../../.github/workflows/ci.yml)
 
+Windows 原生分发测试要求固定 NTFS 卷。CI 通过 `OUCL_NATIVE_TEST_ROOT` 指定这组夹具的目录。当仓库位于 ReFS 时，夹具使用用户本地应用目录所在的固定 NTFS 卷。本地开发也可以设置这个变量。
+
 记录环境、文件快照或提交、输入、真实命令/步骤、预期与实际结果；使用 TASK_PLAN §6 模板。没有运行、只有mock或缺生产条件的能力不标生产通过。执行交付与用户验收分开，Codex 不替用户签署验收。
 
 提交和 PR 使用 Conventional Commits，只包含本次授权范围内的变更。交付时说明变动文件、实际验证结果和剩余问题，按有效授权安排下一增量。

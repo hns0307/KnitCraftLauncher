@@ -13,9 +13,10 @@ import { SimulatedDistributionCrash, parseDistributionJournal, transactionDigest
 import type { DistributionJournal, DistributionPlan, DistributionReceipt, TransactionEnvelope } from '../src/services/distribution/transaction-record.js';
 import { DistributionTransactionService } from '../src/services/distribution/transaction.js';
 import type { DistributionTransactionPorts } from '../src/services/distribution/transaction.js';
+import { nativeFixtureRoot } from './helpers/distribution-native-root.js';
 
 const windows = { skip: process.platform !== 'win32' || process.arch !== 'x64' };
-const root = path.resolve(process.env.OUCL_TEST_ROOT ?? 'tmp/native-adapter-review-r2', 'native-files');
+const root = nativeFixtureRoot('tmp/native-adapter-review-r2', 'native-files');
 const sourceRoot = process.env.OUCL_SOURCE_ROOT ?? process.cwd();
 const execute = promisify(execFile);
 let built: Promise<DistributionNativeExecutable> | undefined;

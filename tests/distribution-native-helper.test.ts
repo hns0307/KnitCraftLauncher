@@ -4,10 +4,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, lstat, readFile, writeFile, link, unlink, rename, symlink } from 'node:fs/promises';
 import path from 'node:path';
+import { nativeFixtureRoot } from './helpers/distribution-native-root.js';
 
 const supported = process.platform === 'win32' && process.arch === 'x64';
 const sourceRoot = path.resolve(process.env.OUCL_SOURCE_ROOT ?? process.cwd());
-const testRoot = path.resolve(process.env.OUCL_TEST_ROOT ?? 'tmp', 'distribution-native-helper');
+const testRoot = nativeFixtureRoot('tmp', 'distribution-native-helper');
 let build: Promise<string> | undefined;
 async function executable(): Promise<string> {
   build ??= (async () => {

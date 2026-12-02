@@ -16,12 +16,13 @@ import type { DistributionTransactionCheckpoint, DistributionTransactionPorts } 
 import { SimulatedDistributionCrash, transactionDigest } from '../src/services/distribution/transaction-record.js';
 import type { DistributionPlan } from '../src/services/distribution/transaction-record.js';
 import { hasCode } from '../src/services/storage/files.js';
+import { nativeFixtureRoot } from './helpers/distribution-native-root.js';
 
 const WINDOWS = { skip: process.platform !== 'win32' || process.arch !== 'x64' };
 const NOW = 1794873600000;
 const CONTENT = 'synthetic-native-authority-content';
 const SOURCE_ROOT = process.env.OUCL_SOURCE_ROOT ?? process.cwd();
-const TEST_ROOT = path.resolve(process.env.OUCL_TEST_ROOT ?? 'tmp/native-authority-20261117', 'native-authority');
+const TEST_ROOT = nativeFixtureRoot('tmp/native-authority-20261117', 'native-authority');
 const EVIDENCE_ROOT = path.resolve(process.env.OUCL_AUTHORITY_EVIDENCE ?? path.join(TEST_ROOT, 'evidence'));
 const execute = promisify(execFile);
 const digest = (bytes: string | Buffer): string => createHash('sha256').update(bytes).digest('hex');
