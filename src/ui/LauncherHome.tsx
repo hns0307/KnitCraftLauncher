@@ -1,5 +1,5 @@
 import { MESSAGES } from '../shared/locales/messages.js';
-import { useLauncher } from './launcher-state.js';
+import { openMinecraftDownloads, useLauncher } from './launcher-state.js';
 import { useDesktop } from './desktop-state.js';
 import { AccountsPanel } from './AccountsPanel.js';
 import { Avatar } from './Avatar.js';
@@ -66,7 +66,7 @@ export function InstanceLaunchPanel() {
       : <div className="empty-state">
         <h3>{MESSAGES.uiStartHere}</h3><p>{MESSAGES[state.rootId ? 'uiFirstInstall' : 'chooseRootFirst']}</p>
         {state.rootId
-          ? <button disabled={!has('catalog.v1')} onClick={state.openMinecraftDownloads}>{MESSAGES.uiInstallMinecraft}</button>
+          ? <button disabled={!has('catalog.v1')} onClick={openMinecraftDownloads}>{MESSAGES.uiInstallMinecraft}</button>
           : <button onClick={() => { state.setPage('settings'); }}>{MESSAGES.chooseStorage}</button>}
       </div>}
   </section>;

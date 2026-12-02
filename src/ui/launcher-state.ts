@@ -13,8 +13,7 @@ import { rendererTaskReads, TaskQuerySession } from './task-query.js';
 
 export type Page = string;
 interface LauncherState {
-  page: Page; setPage(page: Page): void; openMinecraftDownloads(): void;
-  rootId: string | undefined; setRoot(rootId: string | undefined): void;
+  page: Page; setPage(page: Page): void; rootId: string | undefined; setRoot(rootId: string | undefined): void;
   roots: RootSummary[]; rootError: MessageKey | undefined; refreshRoots(): Promise<void>;
   identityProviders: { microsoft: boolean; yggdrasil: boolean } | undefined;
   profileError: MessageKey | undefined; accounts: LauncherAccount[]; accountId: string | undefined;
@@ -53,12 +52,7 @@ function saveSelection(key: string, id: string | undefined): void {
 
 /** Shared renderer projections survive navigation. The preload bridge supplies the live records. */
 export const useLauncher = create<LauncherState>((set, get) => ({
-  page: 'home', setPage: page => { set({ page }); },
-  openMinecraftDownloads: () => {
-    window.dispatchEvent(new Event('oucl:vanilla-downloads'));
-    set({ page: 'downloads' });
-  },
-  rootId: undefined,
+  page: 'home', setPage: page => { set({ page }); }, rootId: undefined,
   setRoot: rootId => { if (rootId !== get().rootId) {
     const instanceId = rootId ? preferredInstances.get(rootId) ?? readSelection(instanceSelection(rootId)) : undefined;
     if (rootId && instanceId) preferredInstances.set(rootId, instanceId);
@@ -172,3 +166,9 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     finally { pendingTaskReads.delete(pendingKey); }
   },
 }));
+
+/** Opens the Minecraft catalog from an install shortcut. */
+export function openMinecraftDownloads(): void {
+  window.dispatchEvent(new Event('oucl:vanilla-downloads'));
+  useLauncher.getState().setPage('downloads');
+}

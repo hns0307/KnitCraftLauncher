@@ -1,6 +1,6 @@
 import { openAccountSetup } from '../../ui/AccountsPanel.js';
 import { FirstRunGuide } from '../../ui/FirstRunGuide.js';
-import { useLauncher } from '../../ui/launcher-state.js';
+import { openMinecraftDownloads, useLauncher } from '../../ui/launcher-state.js';
 import { useWorkbench } from '../../ui/plugins/context.js';
 import type { Contribution } from '../../ui/plugins/contracts.js';
 
@@ -13,7 +13,7 @@ function Guide() {
     error={state.error ?? state.rootError ?? state.profileError}
     onOpenSettings={() => { state.setPage('settings'); }}
     onOpenAccounts={openAccountSetup}
-    onOpenInstall={state.openMinecraftDownloads}
+    onOpenInstall={openMinecraftDownloads}
     onRetry={async () => {
       useLauncher.setState({ error: undefined });
       await Promise.all([state.refreshRoots(), state.refreshProfiles(has('accounts.online.v1')), state.refreshSettings()]);

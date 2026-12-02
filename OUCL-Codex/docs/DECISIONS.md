@@ -587,6 +587,10 @@
 
 用户要求完成 Issue #40，并补充“完成后提交pr”。本次 G2 维护授权覆盖系统浏览器打开地址、普通筛选和锚点收藏的修复、回归验证及拉取请求提交。 [#40](https://github.com/hns0307/OUCL/issues/40)
 
+## 2026-12-02 修复安装游戏入口
+
+用户要求“完成Issue4,提交PR并合并”。本次 G2 维护覆盖首页和侧栏的安装入口、安装表单保留、回归验证及 PR 合并。 [KnitCraftLauncher #4](https://github.com/hns0307/KnitCraftLauncher/issues/4)
+
 
 ## 2026-12-02 清理已登记的问题和拉取请求
 
