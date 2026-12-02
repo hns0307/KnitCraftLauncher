@@ -53,11 +53,11 @@ export class InstallerPreparationService {
   async prepare(kind: InstallerLoaderKind, minecraftVersion: string, loaderVersion: string, environment: VersionEnvironment,
     consumerId: string, runtime: InstallerPreparationRuntime, signal: AbortSignal) {
     cancelled(signal);
+    const base = await this.vanilla.prepare(minecraftVersion, environment); cancelled(signal);
     const catalog = await metadataRequest(() => this.catalogs.catalog(kind, minecraftVersion), signal); cancelled(signal);
     const artifact = await metadataRequest(() => this.artifacts.resolve(kind, minecraftVersion, loaderVersion, catalog, signal), signal); cancelled(signal);
     const object = await runtime.coordinator.request(artifact.spec, { consumerId, signal }).result; cancelled(signal);
     const extracted = await this.extract({ sourceUrl: artifact.sourceUrl, spec: artifact.spec, object }, runtime, signal);
-    const base = await this.vanilla.prepare(minecraftVersion, environment); cancelled(signal);
     const metadata = assembleInstallerMetadata(kind, minecraftVersion, loaderVersion, environment, base, catalog, artifact, object,
       extracted.profileBody, extracted.versionBody);
     return { metadata, workspace: extracted.workspace };

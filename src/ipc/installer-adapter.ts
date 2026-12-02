@@ -4,6 +4,8 @@ import { InstanceContractError, instanceFailure, isInstancePayload, isInstanceSu
 import type { InstanceChannel, InstanceCode, InstanceData, InstanceDispatcher, InstancePayloads, InstanceSummary, InstallStage, TaskChangedEvent, TaskSnapshot } from '../shared/contracts/instances.js';
 import type { InstallerService } from '../services/install/installer.js';
 import { InstallerError } from '../services/install/installer.js';
+import { CatalogError } from '../services/catalog/transport.js';
+import { JavaRuntimeError } from '../services/java/runtime.js';
 import { WorkerError } from '../services/workers/protocol.js';
 import type { Installation } from '../services/storage/installation.js';
 import type { RecordEnvelope } from '../services/storage/records.js';
@@ -21,6 +23,8 @@ interface Cursor { sender: number; root: string; channel: 'instances:list' | 'ta
 const STAGES: readonly InstallStage[] = ['metadata', 'downloading', 'materializing', 'committing', 'completed', 'failed', 'cancelled', 'needsRecovery', 'queued'];
 const code = (error: unknown): InstanceCode => {
   if (error instanceof InstanceContractError) return error.code;
+  if (error instanceof JavaRuntimeError && error.code === 'JAVA_INCOMPATIBLE') return error.code;
+  if (error instanceof CatalogError) return error.code === 'INVALID_ARGUMENT' ? 'VERSION_UNSUPPORTED' : 'UNAVAILABLE';
   if (error instanceof InstallerError) {
     if (error.code === 'INSTANCE_NOT_FOUND') return 'TASK_NOT_FOUND';
     if (error.code === 'CANCELLED') return 'INSTALL_FAILED';

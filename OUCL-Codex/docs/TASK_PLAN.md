@@ -16,7 +16,7 @@
 
 ### 当前授权范围（每次开发首先核对）
 
-2026-12-02 G2 维护。用户要求完成 KnitCraftLauncher Issue #3 并提交和合并 PR。设置页提供已登记游戏库的重新定位，验收覆盖原库身份、取消和误选、移动后的存档目录及重启持久化。 [Issue #3](https://github.com/hns0307/KnitCraftLauncher/issues/3) · [目录契约](../../docs/contracts/ROOTS.md)
+2026-12-02 KnitCraftLauncher 安装前兼容性修复进入 G2。安装确认显示 Mojang 声明的 Java 要求和加载器状态，提供可用组合入口，主进程在受理新任务前拦截不受支持的 Java。验收覆盖原版 1.20.1／Java 17、26.1／Java 25、检查重试和切换版本。 [#1](https://github.com/hns0307/KnitCraftLauncher/issues/1) · [安装契约](../../docs/contracts/INSTANCE_INSTALLATION.md)
 
 2026-12-02 启动器主仓库迁移。用户要求以 KnitCraftLauncher 为主仓库，将 OUCL 收为社团插件仓库并同步 Issue 和 PR 历史。验收覆盖两个发行版的清单、隔离的 Electron 冒烟、Windows EXE 打包及历史记录核对。
 
@@ -782,3 +782,7 @@ N5/N6 真实接入维持搁置。当前无其他已批准且未完成的独立�
 用户明确要求实施已呈交计划。以本地 main 的 OUCL 0.4.0 提交 7e27469e 为基线，在独立检出按领域并行实施 Skin Center、Web Extensions、Microsoft Authentication 和 Multiplayer Connect。主协调统一账号、启动、浏览器/下载、联机生命周期和 UI 接入。真实外部验证条件与使用方式见[四系统说明](../../docs/FEATURE_CENTERS.md)。
 
 2026-11-21 交付 OUCL 0.5.0 本地 Windows EXE，四系统接口见[IPC 说明](../../docs/contracts/FEATURE_CENTERS_IPC.md)，构建摘要见[打包记录](../../docs/validation/BOOTSTRAP-0.5.0/package.json)。
+
+## 2026-12-02 KnitCraftLauncher 便携游戏库重新定位
+
+用户明确要求完成 Issue #3 并提交和合并 PR。设置页提供已登记游戏库的重新定位。验收覆盖原库身份、取消和误选、移动后的存档目录及重启持久化。 [Issue #3](https://github.com/hns0307/KnitCraftLauncher/issues/3) · [目录契约](../../docs/contracts/ROOTS.md)

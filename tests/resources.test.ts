@@ -163,7 +163,7 @@ test('verified library ZIPs reach only the chosen isolated instance and the sour
   const body = modZip([['pack.mcmeta', '{}'], ['shaders/test.fsh', 'fixture']]);
   const digest = createHash('sha1').update(body).digest('hex');
   const unused = async (): Promise<never> => { throw new Error('unexpected catalog request'); };
-  const installer = new InstallerService(storage, entry, new InstallMetadataService({ resolve: unused }, { read: unused }),
+  const installer = new InstallerService(storage, entry, new InstallMetadataService({ resolve: unused, installRequirements: unused }, { read: unused }),
     undefined, undefined, undefined, undefined, async () => new Response(new Uint8Array(body), { headers: { 'content-length': String(body.length) } }));
   try {
     for (const kind of ['resourcepack', 'shader'] as const) {
