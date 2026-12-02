@@ -98,7 +98,12 @@ test('999 active records admit launch 1000; the next admission archives a settle
     const one = await service.launch(randomUUID(), f.payload); await finished(service, one.taskId);
     assert.equal((await f.storage.readGameSessions())!.data.items.length, 1000);
     assert.equal(await f.storage.readArchivedSession(rootId, first.taskId), undefined);
+    const archive = f.storage.archiveSession.bind(f.storage);
+    f.storage.archiveSession = async (...args) => {
+      await archive(...args); throw Object.assign(new Error('lost archive acknowledgement'), { code: 'TIMEOUT' });
+    };
     const request = randomUUID(); const two = await service.launch(request, f.payload); await finished(service, two.taskId);
+    f.storage.archiveSession = archive;
     assert.deepEqual(await service.launch(request, f.payload), two);
     const active = (await f.storage.readGameSessions())!.data.items;
     assert.equal(active.length, 1000); assert.ok(active.some(item => item.taskId === rows[0]!.taskId));

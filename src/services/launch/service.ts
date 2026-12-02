@@ -85,7 +85,11 @@ export class LaunchService {
       try { this.registry = await this.storage.archiveSession(protectedSessions.map(item => item.taskId), this.registry!.revision); }
       catch (error) {
         if (hasCode(error, 'STORE_BUSY')) throw new GameProcessError('NEEDS_RECOVERY');
-        throw error;
+        // A lost archive acknowledgement can leave the durable index one revision ahead.
+        const observed = await this.storage.readGameSessions();
+        if (!observed || observed.revision < this.registry!.revision) throw new GameProcessError('NEEDS_RECOVERY');
+        this.registry = observed;
+        if (observed.data.items.length >= 1000) throw error;
       }
     });
     this.indexTail = operation.catch(() => {});
