@@ -110,6 +110,7 @@ small,.small{font-size:11px;line-height:1.7}
 .player-name{text-align:center;margin:0 0 22px}
 .player-name h2{font-size:21px;margin-bottom:5px}
 .player-name>span{font-size:11px;color:#94a087}
+.launch-instance{display:none}
 .account-chooser{border-top:1px solid #edf0e7;padding-top:17px}
 .field-label{font-size:10px;color:#8b9980}
 .account-chooser select{display:block;width:100%;margin:7px 0 4px;font-size:11px;padding:10px}
@@ -269,6 +270,15 @@ label select{display:block;width:100%;margin-top:7px}
 .character-card{min-height:460px}
 .character-card .avatar-stage{height:190px}
 .avatar-character{height:190px}
+/* Follow the visual order when tabbing through the compact layout. */
+.launcher-home-layout{reading-flow:grid-rows}
+.launcher-home-layout>.character-card{order:-1;min-height:0;reading-flow:flex-visual}
+.launcher-home-layout :is(.character-top,.avatar-stage){display:none}
+.launcher-home-layout .launch-identity{display:flex;gap:16px;align-items:center}
+.launcher-home-layout :is(.launch-instance,.player-name){display:grid;gap:4px;flex:1;min-width:0;margin:0;text-align:start}
+.launcher-home-layout :is(.launch-instance strong,.player-name h2){font-size:16px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.launcher-home-layout .launch-accounts{order:1;margin-top:12px}
+.launcher-home-layout .account-chooser{padding-top:8px}
 .instance-item{padding:12px 7px;gap:7px}
 .instance-icon{width:26px;height:28px;font-size:21px}
 .sidebar-heading{font-size:11px;margin:0 7px 18px}
