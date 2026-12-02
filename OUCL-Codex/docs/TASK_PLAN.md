@@ -4,8 +4,6 @@
 
 ## 1. 使用方式与状态
 
-2026-12-02 修复 KnitCraftLauncher 的首页启动选择。回归验证覆盖两个离线档案、同一游戏目录下的两个实例夹具、完整退出重开、列表换序和选择不可用时阻止启动。[Issue #2](https://github.com/hns0307/KnitCraftLauncher/issues/2)
-
 2026-12-02 内置插件宿主（#64）完整迁移进入 G2。按 [ADR 005](../../docs/adr/ADR-005-bundled-plugin-host.md) 验收随包清单、生命周期、界面贡献、任务 provider、账号和制品接口。校园版与最小启动器通过各自的 Windows 冒烟和 EXE 打包验证。 [#64](https://github.com/hns0307/OUCL/issues/64)
 
 2026-12-02 内置插件宿主（#64）。固定整合包预览迁移进入 G2，只迁移原预览通道、握手能力与 Minecraft 下载页入口。启停及请求排空已通过 PR #67 的 Windows CI。按用户要求依次推进，先交付 [#66](https://github.com/hns0307/OUCL/issues/66) 评审文档，再迁移官方外壳与首页，随后推进任务提供者、Java 与安装器及其余领域。[设计草案](../../docs/PLUGIN_HOST_DRAFT.md) · [#64](https://github.com/hns0307/OUCL/issues/64)
@@ -782,3 +780,7 @@ N5/N6 真实接入维持搁置。当前无其他已批准且未完成的独立�
 用户明确要求实施已呈交计划。以本地 main 的 OUCL 0.4.0 提交 7e27469e 为基线，在独立检出按领域并行实施 Skin Center、Web Extensions、Microsoft Authentication 和 Multiplayer Connect。主协调统一账号、启动、浏览器/下载、联机生命周期和 UI 接入。真实外部验证条件与使用方式见[四系统说明](../../docs/FEATURE_CENTERS.md)。
 
 2026-11-21 交付 OUCL 0.5.0 本地 Windows EXE，四系统接口见[IPC 说明](../../docs/contracts/FEATURE_CENTERS_IPC.md)，构建摘要见[打包记录](../../docs/validation/BOOTSTRAP-0.5.0/package.json)。
+
+## 2026-12-02 · KnitCraftLauncher 首页启动选择恢复
+
+离线 Electron 45 回归验证通过。覆盖两个离线档案、同一游戏目录下的两个实例夹具、完整退出重开、列表换序、原选择不可用时阻止启动及重选后恢复启动。Windows 验证见 PR 的工程检查。[Issue #2](https://github.com/hns0307/KnitCraftLauncher/issues/2) · [PR #14](https://github.com/hns0307/KnitCraftLauncher/pull/14)
