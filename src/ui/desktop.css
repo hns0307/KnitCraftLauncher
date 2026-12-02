@@ -117,6 +117,7 @@ small,.small{font-size:11px;line-height:1.7}
 .account-form{padding-top:10px}
 .account-form label{display:block;margin:9px 0;font-size:12px}
 .account-form input{margin-top:6px;width:100%}
+.character-card>.primary{margin-top:auto}
 .launch-controls{padding-top:14px}
 .launch-controls p{font-size:11px;margin:10px 0}
 .launch-controls .primary{background:#547a53}
@@ -277,6 +278,7 @@ label select{display:block;width:100%;margin-top:7px}
 .launcher-home-layout .launch-identity{display:flex;gap:16px;align-items:center}
 .launcher-home-layout :is(.launch-instance,.player-name){display:grid;gap:4px;flex:1;min-width:0;margin:0;text-align:start}
 .launcher-home-layout :is(.launch-instance strong,.player-name h2){font-size:16px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.launcher-home-layout .character-card>.primary{margin-top:14px}
 .launcher-home-layout .launch-accounts{order:1;margin-top:12px}
 .launcher-home-layout .account-chooser{padding-top:8px}
 .instance-item{padding:12px 7px;gap:7px}

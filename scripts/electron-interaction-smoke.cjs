@@ -194,7 +194,7 @@ async function run(window) {
     await wait(`document.querySelector('.first-run-guide').textContent.includes('已选择游戏目录') && document.querySelector('.first-run-guide').textContent.includes('已选择可用档案') && document.querySelector('.first-run-guide').textContent.includes('安装 Minecraft')`);
     await click('暂时跳过');
     await wait(`document.querySelector('.first-run-reopen')`);
-    await writeFile(preparationRecord, JSON.stringify(expected));
+    await writeFile(preparationRecord, JSON.stringify({ projection: expected, selectedAccountId: alternate }));
   }
 
   try {
@@ -204,9 +204,9 @@ async function run(window) {
     if (pass === 2) {
       const current = await evaluate('window.oucl.getDesktop()'); assert.ok(current.ok); assert.equal(current.data.appearance.sidebarCollapsed, true); assert.equal(current.data.appearance.accent, '#407da0'); assert.equal(current.data.appearance.layout, 'profile-left'); assert.equal(current.data.drafts[0].title, '本地论坛验收');
       assert.ok(await evaluate(`document.querySelector('.brand-custom-icon')?.src.startsWith('data:image/png')`));
-      const expected = JSON.parse(await readFile(preparationRecord, 'utf8'));
-      assert.deepEqual(await preparation(), expected);
-      await wait(`document.querySelector('.account-chooser select').value === ${JSON.stringify(expected.accounts[0].accountId)} && document.querySelector('.first-run-guide')?.textContent.includes('安装 Minecraft')`);
+      const { projection, selectedAccountId } = JSON.parse(await readFile(preparationRecord, 'utf8'));
+      assert.deepEqual(await preparation(), projection);
+      await wait(`document.querySelector('.account-chooser select').value === ${JSON.stringify(selectedAccountId)} && document.querySelector('.first-run-guide')?.textContent.includes('安装 Minecraft')`);
       await wait(`document.querySelector('.first-run-guide').textContent.includes('已选择游戏目录') && document.querySelector('.first-run-guide').textContent.includes('已选择可用档案')`);
       assert.equal(rootChoosers, 0);
       await page('论坛'); await wait(`document.querySelector('.forum-topics').textContent.includes('本地论坛验收')`);

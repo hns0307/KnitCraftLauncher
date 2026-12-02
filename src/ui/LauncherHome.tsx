@@ -32,8 +32,11 @@ export function PlayerLaunchPanel({ avatar = true, showInstance = false }: { ava
     <div className="launch-accounts">
       <AccountsPanel enabled={has('accounts.v1')} {...(has('accounts.online.v1') ? { onManage: () => openTool('oucl.accounts-online.center') } : {})} />
     </div>
-    {instance?.state === 'ready' && <LaunchControls key={`${state.rootId}:${instance.instanceId}`} instance={instance}
-      accountId={account?.ready ? account.accountId : undefined} current={overviewSession(instance.instanceId, sessions)} />}
+    {instance?.state === 'ready'
+      ? <LaunchControls key={`${state.rootId}:${instance.instanceId}`} instance={instance}
+        accountId={account?.ready ? account.accountId : undefined} current={overviewSession(instance.instanceId, sessions)} />
+      : state.instanceId && <button className="primary" disabled>{MESSAGES.launchGame}</button>}
+    {instance?.state === 'ready' && !state.accountId && <span className="storage-note">{MESSAGES.chooseAccountFirst}</span>}
   </aside>;
 }
 
@@ -43,14 +46,22 @@ export function InstanceLaunchPanel() {
   const appearance = useDesktop(data => data.preview ?? data.snapshot.appearance);
   const instance = state.instances.find(item => item.instanceId === state.instanceId);
   const loader = instance && state.instanceLoaders[instance.instanceId];
+  const rootUnavailable = !state.rootId && state.roots.some(root => !root.available);
+  const selectionMissing = !instance && !!state.instanceId;
+  const confirmedEmpty = state.instancesComplete && state.instances.length === 0;
   return <section className="panel selected-instance" style={{ order: appearance.homeOrder.indexOf('game') }}>
     <div className="section-heading"><h2>{MESSAGES.uiSelectedGame}</h2><span className="tag">
       {loaderName(loader?.kind, loader?.kind === 'vanilla' ? undefined : loader?.version)}</span></div>
+    {selectionMissing && <p role="status">{state.instancesComplete || state.gameListError || status === 'disconnected'
+      ? MESSAGES.selectedInstanceUnavailable : MESSAGES.checkingSelectedInstance}</p>}
     {instance ? <>
       <h3>{instance.displayName}</h3>
       <div className="instance-facts"><span><small>{MESSAGES.uiGameVersion}</small><strong>{instance.mcVersionId}</strong></span></div>
+      {instance.state !== 'ready' && <p role="status">{MESSAGES.selectedInstanceUnavailable}</p>}
       <PluginSlot name="home.instance" />
-    </> : !has('instances.v1') ? <p role="status">{status === 'connecting' ? MESSAGES.connecting : MESSAGES.rootsUnavailable}</p>
+    </> : selectionMissing && !confirmedEmpty ? null
+      : !has('instances.v1') ? <p role="status">{status === 'connecting' ? MESSAGES.connecting : MESSAGES.rootsUnavailable}</p>
+      : rootUnavailable ? <p role="status">{MESSAGES.rootUnavailable}</p>
       : state.rootId && !state.instancesComplete ? <p role="status">{MESSAGES[state.gameListError ?? 'instancesPartial']}</p>
       : <div className="empty-state">
         <h3>{MESSAGES.uiStartHere}</h3><p>{MESSAGES[state.rootId ? 'uiFirstInstall' : 'chooseRootFirst']}</p>

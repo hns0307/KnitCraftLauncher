@@ -41,6 +41,36 @@ test('renderer store exposes complete active and instance collections without lo
   const state = useLauncher.getState(); assert.equal(state.tasksComplete, true); assert.equal(state.instancesComplete, true);
   assert.equal(state.instanceId, id(1)); assert.equal(state.gameListBusy, false); assert.equal(state.tasks[0]?.taskId, id(10));
 });
+
+test('only explicit instance choices are saved and a selection stays with its game root', async t => {
+  const bridge = fixture(t);
+  const stored = new Map<string, string>();
+  Object.defineProperty(window, 'localStorage', { value: {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+  } });
+  const rootA = id(101), rootB = id(102), chosen = id(103);
+  const list = bridge.listInstances;
+  bridge.listInstances = async query => {
+    const reply = await list(query);
+    if (reply.ok && query.rootId === rootA) reply.data.items.push({ ...reply.data.items[0]!, instanceId: chosen });
+    return reply;
+  };
+  const state = useLauncher.getState;
+  state().setRoot(rootA);
+  await complete(t, state().refreshGame());
+  assert.equal(state().instanceId, rootA);
+  assert.equal(stored.size, 0);
+  state().selectInstance(chosen);
+  assert.deepEqual([...stored.values()], [chosen]);
+
+  state().setRoot(rootB);
+  await complete(t, state().refreshGame());
+  assert.equal(state().instanceId, rootB);
+  state().setRoot(rootA);
+  await complete(t, state().refreshGame());
+  assert.equal(state().instanceId, chosen);
+});
 test('root B can refresh while root A is in flight; late A cannot refill B', async t => {
   const bridge = fixture(t); const original = bridge.listTasks; let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; }); let blocked = false;
