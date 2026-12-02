@@ -42,7 +42,7 @@ function nativeJar(): Buffer {
 }
 type MetadataLoaderKind = 'fabric' | 'quilt';
 async function fixture(loaderKind: MetadataLoaderKind = 'fabric', minecraftVersion = 'fixture',
-  loaderVersion = loaderKind === 'fabric' ? '0.20.1' : '0.29.2') {
+  loaderVersion = loaderKind === 'fabric' ? '0.20.1' : '0.29.2', javaMajor = 17) {
   const root = await mkdtemp(path.join(tmpdir(), 'oucl-installer-')); const metadataDirectory = path.join(root, 'metadata'); const dataDirectory = path.join(root, 'games');
   await mkdir(metadataDirectory); await mkdir(dataDirectory); const storage = await StorageClient.open(entry, metadataDirectory);
   await storage.createInstallation({ rootId, dataDirectory });
@@ -57,7 +57,7 @@ async function fixture(loaderKind: MetadataLoaderKind = 'fabric', minecraftVersi
   const indexBody = JSON.stringify({ objects: { 'minecraft/sound.ogg': { hash, size: resource.length } } }, null, 2);
   const indexHash = sha1(indexBody); const indexUrl = `https://piston-meta.mojang.com/v1/packages/${indexHash}/fixture.json`;
   const descriptor = JSON.stringify({ id: minecraftVersion, mainClass: 'net.minecraft.client.main.Main', type: 'release', downloads: { client },
-    javaVersion: { majorVersion: 17 }, assetIndex: { id: 'fixture', url: indexUrl, sha1: indexHash, size: Buffer.byteLength(indexBody) },
+    javaVersion: { majorVersion: javaMajor }, assetIndex: { id: 'fixture', url: indexUrl, sha1: indexHash, size: Buffer.byteLength(indexBody) },
     libraries: [{ name: 'org.example:library:1', downloads: { artifact: library, classifiers: { 'natives-windows': native } }, natives: { windows: 'natives-windows' } }],
     arguments: { game: ['--username', '${auth_player_name}', '--gameDir', '${game_directory}'], jvm: ['-cp', '${classpath}', '-Djava.library.path=${natives_directory}'] } });
   const descriptorHash = sha1(descriptor); const descriptorUrl = `https://piston-meta.mojang.com/v1/packages/${descriptorHash}/${minecraftVersion}.json`;
@@ -123,13 +123,15 @@ async function finished(service: InstallerService, taskId: string) {
 }
 const input = { rootId, mcVersionId: 'fixture', displayName: 'First instance', isolation: 'on' as const };
 
-test('actual installer commits a complete private instance and reuses shared files across a second instance', async () => {
-  const f = await fixture();
+test('actual installer commits vanilla 1.20.1 with Java 17 and reuses shared files across a second instance', async () => {
+  const f = await fixture('fabric', '1.20.1');
+  const vanilla = { ...input, mcVersionId: '1.20.1' };
   try {
-    const accepted = await f.service.create(request(10), input); assert.deepEqual(await f.service.create(request(10), input), accepted);
+    const accepted = await f.service.create(request(10), vanilla); assert.deepEqual(await f.service.create(request(10), vanilla), accepted);
     const completed = await finished(f.service, accepted.taskId); assert.equal(completed.task.execution.state, 'completed'); assert.equal(completed.instance?.state, 'ready');
     const instanceId = completed.instance!.instanceId; const record = await f.storage.readInstance(instanceId); assert.ok(record);
     assert.equal(record.data.phase, 'ready'); assert.equal(record.data.receipts?.length, restoreInstallMetadata(record.data).plan.views.length);
+    assert.equal(restoreInstallMetadata(record.data).version.javaMajor, 17);
     const aliasPath = `indexes/fixture-${f.indexHash}.json`;
     assert.ok(record.data.receipts?.some(receipt => receipt.area === 'assets' && receipt.path === aliasPath));
     const legacy = { ...record.data, receipts: record.data.receipts!.map(receipt => receipt.area === 'assets' && receipt.path === aliasPath ? { ...receipt, path: 'indexes/fixture.json' } : receipt) };
@@ -140,7 +142,7 @@ test('actual installer commits a complete private instance and reuses shared fil
     assert.deepEqual(manifest.data, record.data); assert.equal(await readFile(path.join(directory, 'natives', 'native.dll'), 'utf8'), 'non executable native fixture');
     assert.equal(await readFile(path.join(directory, `${instanceId}.jar`), 'utf8'), 'non executable client fixture');
     const count = f.requests(); assert.equal(count, 4);
-    const second = await f.service.create(request(11), { ...input, displayName: 'Second instance' });
+    const second = await f.service.create(request(11), { ...vanilla, displayName: 'Second instance' });
     assert.equal((await finished(f.service, second.taskId)).task.execution.state, 'completed'); assert.equal(f.requests(), count);
     await assert.rejects(f.service.cancel(rootId, accepted.taskId), { code: 'CANCEL_TOO_LATE' });
     assert.equal((await f.service.list(rootId)).filter(item => item.state === 'ready').length, 2);
@@ -149,8 +151,27 @@ test('actual installer commits a complete private instance and reuses shared fil
     try {
       await restarted.initialize(); assert.equal((await restarted.list(rootId)).filter(item => item.state === 'ready').length, 2);
       assert.equal((await restarted.task(rootId, accepted.taskId)).task.execution.state, 'completed');
+      f.offline();
+      const metadataReads = f.metadataRequests();
+      assert.deepEqual(await restarted.create(request(10), vanilla), accepted);
+      assert.equal(f.metadataRequests(), metadataReads);
     } finally { await restarted.close(); await reopened.close(); }
   } finally { await f.close(); }
+});
+
+test('installer refuses Minecraft 26.1 with Java 25 before accepting a task or transferring an artifact', async () => {
+  const f = await fixture('fabric', '26.1', '0.20.1', 25);
+  const vanilla = { ...input, mcVersionId: '26.1' };
+  const adapter = new InstallerAdapter(f.service, f.storage);
+  try {
+    await assert.rejects(adapter.dispatcher(1, () => {})('instances:create', vanilla, request(50)), { code: 'JAVA_INCOMPATIBLE' });
+    await assert.rejects(f.service.createLoader(request(51), { ...vanilla, loader: { kind: 'fabric', version: '0.20.1' } }), { code: 'JAVA_INCOMPATIBLE' });
+    const digest = createHash('sha256').update(JSON.stringify(vanilla)).digest('hex');
+    assert.equal(await f.storage.findAccepted(rootId, request(50), 'install', digest), undefined);
+    assert.deepEqual(await f.service.list(rootId), []);
+    assert.equal(f.metadataRequests(), 2);
+    assert.equal(f.requests(), 0);
+  } finally { adapter.close(); await f.close(); }
 });
 
 test('Fabric installation uses the same transaction and reopens with its pinned loader plan', async () => {

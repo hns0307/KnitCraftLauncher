@@ -1,4 +1,6 @@
 import { PRODUCT } from '../product.js';
+import { SUPPORTED_JAVA_MAJORS } from '../contracts/java-versions.js';
+import type { InstallRequirements } from '../contracts/catalog.js';
 
 export const MESSAGES = {
   onlineToolsTitle: '在线工具', onlineToolsUnconfigured: '尚未配置在线工具站点。', onlineToolsHint: '在线页面在独立临时环境中打开，关闭后清理浏览数据。',
@@ -294,6 +296,17 @@ export const MESSAGES = {
   versionSearch: '搜索版本号',
   emptyVersions: '当前分类没有匹配版本。',
   installTitle: '安装确认',
+  installJavaChecking: '正在核对官方元数据中的 Java 要求…',
+  installJavaUnknown: '暂时无法确认此版本的 Java 要求。',
+  installJavaRetry: '重新检查 Java 要求',
+  installJavaUnavailable: `启动器仅支持 Java ${SUPPORTED_JAVA_MAJORS.join('、')}，无法安装此版本。`,
+  installVanillaCompatible: '此 Minecraft 版本可安装原版。',
+  installLoaderUnavailable: '当前发行版尚未启用所选加载器。',
+  installLoaderAwaitingJava: '加载器兼容性待确认，需要先满足 Java 要求。',
+  installLoaderChecking: '正在核对加载器与此 Minecraft 版本的兼容性…',
+  installLoaderUnknown: '暂时无法确认加载器兼容性。',
+  installLoaderEmpty: '加载器目录中没有适用于此 Minecraft 版本的加载器版本。',
+  installLoaderCompatible: '加载器目录提供了适用于此 Minecraft 版本的选项。',
   installPrompt: '从左侧选择一个原版版本。',
   instanceName: '实例名称',
   isolationOn: '独立游戏目录（推荐）',
@@ -350,6 +363,8 @@ export const MESSAGES = {
   javaTitle: 'Java 运行环境', javaChoose: '选择 Java', javaChoosing: '正在选择并检查…', javaExecutableLabel: 'Java 可执行文件',
   javaConfigured: 'Java 已登记，启动时将检查并选择兼容版本。', javaNotConfigured: '尚未登记 Java，启动游戏时将自动准备。',
   accountsTitle: '离线账户', accountNickname: '显示昵称', accountGameName: '游戏名', accountCreate: '创建档案', accountCreating: '正在保存…',
+  accountGameNameHint: '请输入 3–16 位英文字母、数字或下划线，例如 Player_1。',
+  accountGameNameInvalid: '游戏名格式无效，请按示例修改。',
   accountSelect: '选择离线账户', accountEmpty: '还没有离线档案', offlineNotice: '离线账户仅用于离线游戏，不代表正版登录。',
   launchFailed: '游戏未能正常启动，请检查 Java 和实例文件。', javaIncompatible: '所选 Java 与此版本不匹配，请选择该版本需要的 64 位 Java。',
   settingsDraftConflict: '这组设置已在其他位置修改。请重新载入，或确认保留本次编辑后再保存。',
@@ -394,4 +409,15 @@ export const MOD_ISSUE_MESSAGES: Readonly<Record<string, string>> = {
 export function memoryLimitDetail(requested: number, maximum: number): string {
   return maximum < 512 ? `本次配置 ${requested} MiB，本机可用上限 ${maximum} MiB，低于最低要求 512 MiB。`
     : `本次配置 ${requested} MiB，本机允许 512–${maximum} MiB。`;
+}
+
+/** Explains the effective Java version and whether it was declared by Mojang. */
+export function installJavaDetail(requirements: InstallRequirements): string {
+  return requirements.source === 'official' ? `官方元数据要求 Java ${requirements.javaMajor}。`
+    : `官方元数据未声明 Java 版本。启动器按旧版默认使用 Java ${requirements.javaMajor}。`;
+}
+
+/** Labels the action that selects an available Minecraft and loader combination. */
+export function installAlternativeLabel(versionId: string, loaderName: string): string {
+  return `改选 Minecraft ${versionId} · ${loaderName}`;
 }

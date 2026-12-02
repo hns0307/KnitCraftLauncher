@@ -9,6 +9,7 @@ import { JavaProbe } from './probe.js';
 import type { ProfileService } from '../launch/profiles.js';
 import type { RegisteredJava } from '../storage/launch-profiles.js';
 import { JAVA_PROBE_TIMEOUT_MS, registeredJavaCandidates } from './selection.js';
+import { isSupportedJavaMajor } from '../../shared/contracts/java-versions.js';
 
 export const JAVA_INDEX = 'https://piston-meta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json';
 const COMPONENTS = { 8: 'jre-legacy', 17: 'java-runtime-gamma', 21: 'java-runtime-delta' } as const;
@@ -64,7 +65,7 @@ export class JavaRuntimeService {
   }
   private async prepare(major: number, consumerId: string, signal: AbortSignal): Promise<RegisteredJava> {
     const check = (): void => { if (signal.aborted) throw new JavaRuntimeError('CANCELLED'); }; check();
-    if (major !== 8 && major !== 17 && major !== 21) throw new JavaRuntimeError();
+    if (!isSupportedJavaMajor(major)) throw new JavaRuntimeError();
     const saved = await this.profiles.list();
     const candidates = registeredJavaCandidates(saved, major).map(java => java.executable);
     const env = this.environment;

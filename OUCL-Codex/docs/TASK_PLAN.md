@@ -16,13 +16,17 @@
 
 ### 当前授权范围（每次开发首先核对）
 
-2026-12-02 G2 维护增量。实例概览直接进入独立任务页，焦点移至任务标题。标准版 Electron 45 渲染夹具在默认窗口和 720 × 520 窗口验证鼠标、键盘、任务列表和空状态。离线冒烟加入任务列表可见性与焦点检查。 [KnitCraftLauncher #5](https://github.com/hns0307/KnitCraftLauncher/issues/5)
+2026-12-02 KnitCraftLauncher 安装前兼容性修复进入 G2。安装确认显示 Mojang 声明的 Java 要求和加载器状态，提供可用组合入口，主进程在受理新任务前拦截不受支持的 Java。验收覆盖原版 1.20.1／Java 17、26.1／Java 25、检查重试和切换版本。 [#1](https://github.com/hns0307/KnitCraftLauncher/issues/1) · [安装契约](../../docs/contracts/INSTANCE_INSTALLATION.md)
 
 2026-12-02 启动器主仓库迁移。用户要求以 KnitCraftLauncher 为主仓库，将 OUCL 收为社团插件仓库并同步 Issue 和 PR 历史。验收覆盖两个发行版的清单、隔离的 Electron 冒烟、Windows EXE 打包及历史记录核对。
+
+2026-12-02 G2 维护。用户要求“完成Issue8,提交PR并合并”。离线档案的游戏名已提供格式示例和即时字段反馈。Linux 标准版 Electron 45 冒烟验证了中文和过短游戏名的提示，以及修正后提交、重启保留中文昵称。 [#8](https://github.com/hns0307/KnitCraftLauncher/issues/8)
 
 2026-12-02 G2 维护覆盖 #42–#44、#53–#62。离线 Electron 45 验证启动器五个页面和独立的桌面交互夹具。真实 SQLite worker 验证 999/1000 条会话、重开、登记失败及任务查询。Windows 工程、运行时与依赖检查见本次维护 PR。
 
 2026-12-02 G2 维护增量。已修复网站中心的系统浏览器打开和收藏地址。类型检查、Lint、构建和 5 项定向测试通过。Electron 45 本地夹具验证了完整地址传递、不同筛选分别收藏和重启后定位，覆盖旧收藏兼容。Linux 全量测试复跑和 `main` 的失败用例完全一致，均为 100 项。通过拉取请求交付，Windows 验收见 PR CI。 [#40](https://github.com/hns0307/OUCL/issues/40)
+
+2026-12-02 G2 维护增量。实例概览直接进入独立任务页，焦点移至任务标题。标准版 Electron 45 渲染夹具在默认窗口和 720 × 520 窗口验证鼠标、键盘、任务列表和空状态。离线冒烟加入任务列表可见性与焦点检查。 [KnitCraftLauncher #5](https://github.com/hns0307/KnitCraftLauncher/issues/5)
 
 2026-12-01 G2 维护增量。下载页在安装任务失败或取消后允许按原配置重试，原任务保留在任务中心。`node scripts/install-retry-ui.mjs` 已在隔离 Electron 45 界面验证表单保留、请求身份和历史记录。 [#39](https://github.com/hns0307/OUCL/issues/39)
 

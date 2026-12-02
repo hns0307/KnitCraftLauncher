@@ -36,7 +36,7 @@ export function LauncherDownloads({ active }: PageProps) {
       <div className="download-note"><span className="source-badge">Mojang</span><p>{MESSAGES.uiVanillaDownloadHint}</p></div>
       <div className="install-layout">
         <VersionCatalog enabled={has('catalog.v1')} selected={versionId} onSelect={setVersionId} />
-        <InstallPanel enabled={has('instances.v1')} loadersEnabled={has('loaders.v1')} rootId={rootId} versionId={versionId}
+        <InstallPanel enabled={has('instances.v1')} loadersEnabled={has('loaders.v1')} rootId={rootId} versionId={versionId} onSelectVersion={setVersionId}
           loaderKinds={loaderKinds.filter(kind => has(`loaders.${kind}.v1`) || !window.oucl?.plugins && has('loaders.v1'))} />
       </div>
       <PluginSlot name="downloads.minecraft" />
