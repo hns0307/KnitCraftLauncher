@@ -14,6 +14,7 @@ const { edition, manifests } = JSON.parse(process.env.OUCL_SMOKE_CATALOG);
 const campus = edition.id === 'campus';
 const fullEdition = edition.id !== 'minimal';
 const restart = process.env.OUCL_SMOKE_MODE === 'restart';
+const offlineProfile = { displayName: '玩家甲', gameName: 'OUCL_Smoke' };
 const channels = new Set();
 const handle = ipcMain.handle.bind(ipcMain);
 const removeHandler = ipcMain.removeHandler.bind(ipcMain);
@@ -122,6 +123,49 @@ async function until(window, expression) {
     return false;
   })()`);
   assert.ok(ready, expression);
+}
+
+async function verifyOfflineAccount(window) {
+  const run = script => window.webContents.executeJavaScript(script);
+  const gameName = '.account-form label:nth-of-type(2) input';
+  const edit = (selector, value) => run(`(() => {
+    const field = document.querySelector(${JSON.stringify(selector)});
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(value)});
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  const fieldState = () => run(`(() => {
+    const field = document.querySelector(${JSON.stringify(gameName)});
+    const descriptions = (field.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean).map(id => {
+      const description = document.getElementById(id);
+      return description?.getClientRects().length ? description.textContent : null;
+    });
+    return { invalid: field.getAttribute('aria-invalid') === 'true', descriptions,
+      feedback: field.form.querySelector('[role=status]')?.textContent,
+      disabled: field.form.querySelector('button[type=submit]').disabled };
+  })()`);
+  await run("document.querySelector('.account-chooser .text-button').click()");
+  await until(window, "document.querySelector('.account-form')");
+  const hint = '请输入 3–16 位英文字母、数字或下划线，例如 Player_1。';
+  const feedback = '游戏名格式无效，请按示例修改。';
+  const valid = { invalid: false, descriptions: [hint], feedback: '', disabled: false };
+  assert.deepEqual(await fieldState(), { ...valid, disabled: true }, 'Empty game name');
+  await edit('.account-form label:first-of-type input', offlineProfile.displayName);
+  for (const invalidName of ['方块玩家', 'Ab']) {
+    await edit(gameName, invalidName);
+    assert.deepEqual(await fieldState(), { invalid: true, descriptions: [hint, feedback], feedback, disabled: true }, invalidName);
+    await edit(gameName, offlineProfile.gameName);
+    assert.deepEqual(await fieldState(), valid, 'Corrected game name');
+  }
+  await run("document.querySelector('.account-form button[type=submit]').click()");
+  const option = JSON.stringify(`${offlineProfile.displayName} · ${offlineProfile.gameName}`);
+  await until(window, `!document.querySelector('.account-form') && document.querySelector('.account-chooser select').selectedOptions[0]?.textContent === ${option}`);
+  const accounts = await run('window.oucl.listAccounts()');
+  assert.equal(accounts.ok, true);
+  assert.equal(accounts.data.items.length, 1);
+  const [account] = accounts.data.items;
+  assert.equal(account.displayName, offlineProfile.displayName);
+  assert.equal(account.gameName, offlineProfile.gameName);
+  assert.equal('uuid' in account, false);
 }
 
 async function verifyWorkbench(window) {
@@ -255,7 +299,8 @@ async function verifyRestart(window) {
       fixedPack: !!document.querySelector('[data-plugin="oucl.fixed-pack-preview"]'),
     };
   })()`);
-  assert.equal(result.accounts.data.items[0].gameName, 'OUCL_Smoke');
+  assert.equal(result.accounts.data.items[0].displayName, offlineProfile.displayName);
+  assert.equal(result.accounts.data.items[0].gameName, offlineProfile.gameName);
   assert.equal(result.tools, fullEdition);
   assert.equal(result.fixedPack, false);
   assert.equal(channels.has('packs:inspectFixed'), false);
@@ -351,15 +396,7 @@ async function run(window) {
       assert.equal(channels.has('desktop:deleteDraft'), false);
       assert.ok((await toggle(window, 'oucl.forum', true)).ok);
     }
-    await window.webContents.executeJavaScript(`(async () => {
-      document.querySelector('.account-chooser .text-button').click(); await new Promise(resolve=>setTimeout(resolve,80));
-      const fields = document.querySelectorAll('.account-form input');
-      for (const [index,value] of ['Smoke member','OUCL_Smoke'].entries()) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(fields[index],value); fields[index].dispatchEvent(new Event('input',{bubbles:true})); }
-      await new Promise(resolve=>setTimeout(resolve,100)); document.querySelector('.account-form button[type=submit]').click();
-      const deadline=Date.now()+3000; while(!document.querySelector('select[aria-label="选择离线账户"] option')?.textContent.includes('OUCL_Smoke') && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,30));
-    })()`);
-    const accounts = await window.webContents.executeJavaScript('window.oucl.listAccounts()');
-    assert.equal(accounts.ok, true); assert.equal(accounts.data.items.length, 1); assert.equal(accounts.data.items[0].gameName, 'OUCL_Smoke'); assert.equal('uuid' in accounts.data.items[0], false);
+    await verifyOfflineAccount(window);
     const roots = await window.webContents.executeJavaScript('window.oucl.listRoots()');
     assert.equal(roots.ok, true); assert.deepEqual(roots.data.items, []);
     const chooseButton = await window.webContents.executeJavaScript('!!document.querySelector(".root-settings button")');
