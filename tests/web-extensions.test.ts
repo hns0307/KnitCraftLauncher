@@ -6,18 +6,19 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { handleWebExtensions } from '../src/ipc/web-extensions.js';
 import { MAX_WEB_DOWNLOAD_BYTES } from '../src/shared/contracts/web-extensions.js';
+import { WebBookmarks } from '../src/services/web/bookmarks.js';
 import { classifyWebFile, inspectWebFile } from '../src/services/web/classify.js';
 import { WebDownloads } from '../src/services/web/downloads.js';
 import type { BrowserDownloadItem } from '../src/services/web/downloads.js';
 import { WebImports } from '../src/services/web/imports.js';
-import { BrowserDnsScreen, downloadName, publicResolvedAddress, visibleUrl, websiteUrl } from '../src/services/web/policy.js';
+import { bookmarkUrl, BrowserDnsScreen, downloadName, publicResolvedAddress, visibleUrl, websiteUrl } from '../src/services/web/policy.js';
 import { instanceGameLayout } from '../src/services/install/instance-files.js';
 import { restoreInstallMetadata } from '../src/services/install/installer.js';
 import { hasCode } from '../src/services/storage/files.js';
 import { modZip } from './fixtures/mod-zip.js';
 import { modReadyInstance } from './fixtures/mod-ready-instance.js';
 
-test('Web addresses require public HTTPS DNS names and do not persist query or fragment', () => {
+test('Web addresses require public HTTPS DNS names and tab display omits query and fragment', () => {
   assert.equal(websiteUrl('example.com/view?state=secret#token', true)?.href, 'https://example.com/view?state=secret#token');
   assert.equal(visibleUrl(websiteUrl('https://example.com/view?state=secret#token')!), 'https://example.com/view');
   for (const url of ['http://example.com', 'file:///C:/Users', 'https://user@example.com', 'https://127.1', 'https://[::1]',
@@ -26,6 +27,43 @@ test('Web addresses require public HTTPS DNS names and do not persist query or f
   }
   assert.equal(downloadName('../danger:name.jar'), '.._danger_name.jar');
   assert.equal(downloadName('CON.txt'), 'download.bin');
+});
+
+test('bookmark addresses preserve ordinary filters and anchors and omit recognized credential parameters', () => {
+  const base = 'https://github.com/hns0307/OUCL/issues';
+  for (const suffix of ['?q=is%3Aopen#top', '?q=is%3Aclosed', '?state=open&label=a%20b&label=c%2Bd#中文', '#token']) {
+    const url = base + suffix;
+    assert.equal(bookmarkUrl(websiteUrl(url)!), new URL(url).href);
+  }
+  for (const suffix of ['?code=secret&state=nonce#top', '?%41ccess_Token=secret', '#access_token=secret&token_type=bearer',
+    '#/view?sessionId=secret', '#access_token=secret?rest']) {
+    const url = base + suffix;
+    const navigation = websiteUrl(url)!;
+    assert.equal(bookmarkUrl(navigation), base);
+    assert.equal(navigation.href, url);
+  }
+});
+
+test('version 1 bookmark files reopen old links and distinct filtered destinations', async t => {
+  const directory = await mkdtemp(path.join(process.env.OUCL_SOURCE_ROOT ?? process.cwd(), '.oucl-web-bookmarks-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const base = 'https://github.com/hns0307/OUCL/issues';
+  const items = [base, `${base}?q=is%3Aopen#top`, `${base}?q=is%3Aclosed`, `${base}#top`]
+    .map(url => ({ id: randomUUID(), url, title: 'Issues' }));
+  const file = path.join(directory, 'bookmarks.json');
+  await writeFile(file, JSON.stringify({ schemaVersion: 1, items: items.slice(0, 1) }));
+
+  const store = new WebBookmarks(directory);
+  assert.deepEqual(await store.read(), items.slice(0, 1));
+  await store.update(current => [...current, ...items.slice(1)]);
+  const reopened = new WebBookmarks(directory);
+  assert.deepEqual(await reopened.read(), items);
+
+  for (const url of ['https://user@example.com/?q=open', 'https://127.0.0.1/#top', 'https://EXAMPLE.com/?q=open',
+    `${base}#access_token=secret`]) {
+    await writeFile(file, JSON.stringify({ schemaVersion: 1, items: [{ id: randomUUID(), url, title: 'Invalid' }] }));
+    await assert.rejects(reopened.read(), { code: 'UNAVAILABLE' });
+  }
 });
 
 test('DNS screening rejects local, shared and mixed IP results with a coalesced lookup', async () => {

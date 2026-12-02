@@ -5,7 +5,7 @@ import { exactObject } from '../../shared/contracts/handshake.js';
 import { isWebBookmark, MAX_WEB_BOOKMARKS } from '../../shared/contracts/web-extensions.js';
 import type { WebBookmark } from '../../shared/contracts/web-extensions.js';
 import { guardDirectory, readRegular } from '../storage/files.js';
-import { visibleUrl, websiteUrl } from './policy.js';
+import { bookmarkUrl, websiteUrl } from './policy.js';
 import { WebError } from './errors.js';
 
 /** Private versioned store. Serializes atomic replacement across windows. */
@@ -22,7 +22,7 @@ export class WebBookmarks {
       || raw.items.length > MAX_WEB_BOOKMARKS || !raw.items.every(item => {
         if (!isWebBookmark(item)) return false;
         const url = websiteUrl(item.url);
-        return url && visibleUrl(url) === item.url;
+        return url && bookmarkUrl(url) === item.url;
       }) || new Set(raw.items.map(item => item.id)).size !== raw.items.length) throw new WebError('UNAVAILABLE');
     return raw.items as WebBookmark[];
   }

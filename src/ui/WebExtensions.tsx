@@ -160,7 +160,8 @@ export function WebExtensions({ enabled, instances, onSkinDraft }: {
     {data?.bookmarks.length ? <details className="web-library">
       <summary>{WEB_TEXT.bookmarks} · {data.bookmarks.length}</summary>
       <ul>{data.bookmarks.map(item => <li key={item.id}>
-        <button type="button" className="secondary" onClick={() => { void run({ kind: 'openBookmark', bookmarkId: item.id }); }}>{item.title || item.url}</button>
+        <button type="button" className="secondary" title={item.url}
+          onClick={() => { void run({ kind: 'openBookmark', bookmarkId: item.id }); }}>{item.title || item.url}</button>
         <button type="button" className="secondary" onClick={() => { void run({ kind: 'removeBookmark', bookmarkId: item.id }); }}>{WEB_TEXT.remove}</button>
       </li>)}</ul>
     </details> : null}
