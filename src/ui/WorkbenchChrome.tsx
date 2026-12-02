@@ -1,5 +1,5 @@
 import { MESSAGES } from '../shared/locales/messages.js';
-import { useLauncher } from './launcher-state.js';
+import { openMinecraftDownloads, useLauncher } from './launcher-state.js';
 import { useDesktop } from './desktop-state.js';
 import { useWorkbench } from './plugins/context.js';
 import type { HeaderProps } from './plugins/contracts.js';
@@ -56,10 +56,7 @@ export function OfficialSidebar() {
     </div>
     {state.rootId && !state.instancesComplete && <p className="sidebar-empty">{MESSAGES.instancesPartial}
       {' '}<button disabled={state.gameListBusy} onClick={() => { void state.loadMoreGame(); }}>{MESSAGES.instancesLoadMore}</button></p>}
-    <button className="add-game secondary" onClick={() => {
-      window.dispatchEvent(new Event('oucl:vanilla-downloads'));
-      state.setPage('downloads');
-    }}>＋ {MESSAGES.uiInstallGame}</button>
+    <button className="add-game secondary" onClick={openMinecraftDownloads}>＋ {MESSAGES.uiInstallGame}</button>
     <div className="sidebar-bottom"><span className="tiny-square" /><span>{MESSAGES.appName} <strong>0.5.0</strong></span><small>{MESSAGES.uiLocalLibrary}</small></div>
   </aside>;
 }
