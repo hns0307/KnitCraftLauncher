@@ -104,14 +104,15 @@ for (const failRead of [false, true]) test(`actual receipt commit makes cancel t
   const v = await admittedExecutionFixture(); const held = v.holdReceiptCommit();
   try {
     const work = v.coordinator.executeAdmitted(v.plan.txId, v.accepted.taskId);
-    const outcome = failRead ? assert.rejects(work, { code: 'NEEDS_RECOVERY' }) : work;
-    await held.entered;
+    // Surface a native failure before the receipt gate instead of waiting for an unreachable checkpoint.
+    await Promise.race([held.entered, work.then(() => { throw new Error('Execution completed before the receipt gate'); })]);
     assert.equal((await v.f.store.receipts.read(v.plan.instanceId))?.revision, 1);
     assert.deepEqual(await readFile(path.join(v.f.gameDir, 'mods', 'managed.jar')), v.artifact.bytes);
     await assert.rejects(v.coordinator.cancel(v.plan.txId), { code: 'CANCEL_TOO_LATE' });
     let closed = false; const closing = v.coordinator.close().then(() => { closed = true; });
     await new Promise<void>(resolve => setImmediate(resolve)); assert.equal(closed, false);
     if (failRead) v.failTerminalJournalReads();
+    const outcome = failRead ? assert.rejects(work, { code: 'NEEDS_RECOVERY' }) : work;
     held.release(); const result = await outcome; await closing;
     if (!failRead) { assert.ok(result); assert.equal(result.phase, 'committed'); }
     assert.equal((await v.f.store.journals.read(v.plan.txId))?.data.phase, 'committed');
