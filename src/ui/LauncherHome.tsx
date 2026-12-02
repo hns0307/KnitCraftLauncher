@@ -10,7 +10,7 @@ import { PluginSlot } from './plugins/regions.js';
 import { loaderName } from './WorkbenchChrome.js';
 
 /** Uses the same public launch controls in either bundled home page. */
-export function PlayerLaunchPanel({ avatar = true }: { avatar?: boolean }) {
+export function PlayerLaunchPanel({ avatar = true, showInstance = false }: { avatar?: boolean; showInstance?: boolean }) {
   const state = useLauncher();
   const { sessions, has, openTool } = useWorkbench();
   const account = state.accounts.find(item => item.accountId === state.accountId);
@@ -19,9 +19,20 @@ export function PlayerLaunchPanel({ avatar = true }: { avatar?: boolean }) {
     <div className="character-top"><span className="eyebrow">PLAYER PROFILE</span>
       <span className="tag">{account?.kind === 'microsoft' ? MESSAGES.uiMicrosoft : account?.kind === 'yggdrasil' ? MESSAGES.uiYggdrasil : MESSAGES.uiOffline}</span></div>
     {avatar && <div className="avatar-stage"><Avatar /><div className="avatar-grid" /></div>}
-    <div className="player-name"><h2>{account?.displayName ?? MESSAGES.uiGuest}</h2><span>{account?.gameName ?? MESSAGES.uiChooseProfile}</span></div>
-    <div tabIndex={-1} className="accounts-focus">
-      <AccountsPanel enabled={has('accounts.v1')} {...(has('accounts.online.v1') ? { onManage: () => openTool('oucl.accounts-online.center') } : {})} />
+    <div className="launch-identity">
+      {showInstance && instance && <div className="launch-instance">
+        <span className="field-label">{MESSAGES.uiSelectedGame}</span>
+        <strong title={instance.displayName}>{instance.displayName}</strong>
+      </div>}
+      <div className="player-name">
+        <h2 title={account?.displayName}>{account?.displayName ?? MESSAGES.uiGuest}</h2>
+        <span>{account?.gameName ?? MESSAGES.uiChooseProfile}</span>
+      </div>
+    </div>
+    <div className="launch-accounts">
+      <div tabIndex={-1} className="accounts-focus">
+        <AccountsPanel enabled={has('accounts.v1')} {...(has('accounts.online.v1') ? { onManage: () => openTool('oucl.accounts-online.center') } : {})} />
+      </div>
     </div>
     {instance?.state === 'ready'
       ? <LaunchControls key={`${state.rootId}:${instance.instanceId}`} instance={instance}
@@ -54,7 +65,7 @@ export function LauncherHome() {
   const appearance = useDesktop(data => data.preview ?? data.snapshot.appearance);
   return <>
     <PluginSlot name="home.guide" />
-    <div className={`home-layout layout-${appearance.layout}`}>
+    <div className={`home-layout launcher-home-layout layout-${appearance.layout}`}>
       <section className="home-main">
         <div className="adventure-card" style={{ order: appearance.homeOrder.indexOf('banner') }} hidden={appearance.homeHidden.includes('banner')}>
           <div className="adventure-content"><span className="tag light">MINECRAFT JAVA EDITION</span>
@@ -64,7 +75,7 @@ export function LauncherHome() {
         <InstanceLaunchPanel />
         <PluginSlot name="home.cards" />
       </section>
-      <PlayerLaunchPanel />
+      <PlayerLaunchPanel showInstance />
     </div>
     <PluginSlot name="home.after" />
   </>;
