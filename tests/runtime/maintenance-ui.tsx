@@ -41,7 +41,8 @@ async function verifyInstallNavigation() {
   element<HTMLButtonElement>('.version-select').click();
   const name = () => element<HTMLInputElement>('.install-confirm input');
   const isolation = () => element<HTMLSelectElement>(`.install-confirm select[aria-label="${m.isolationOn}"]`);
-  await until(() => document.querySelector<HTMLInputElement>('.install-confirm input')?.value === '1.20.1', 'Install form');
+  await until(() => document.querySelector<HTMLInputElement>('.install-confirm input')?.value === '1.20.1'
+    && document.querySelector<HTMLButtonElement>('.install-confirm .primary')?.disabled === false, 'Install form');
   const draft = 'Navigation draft';
   edit(name(), draft);
   edit(isolation(), 'off');
@@ -88,6 +89,7 @@ export async function verifyMaintenance() {
       const releaseTime = '2023-06-12T00:00:00.000Z';
       return success({ page: { items: [{ mcVersionId: '1.20.1', type: 'release', releaseTime, status: 'verified' }] }, fetchedAt: releaseTime, cached: true });
     },
+    installRequirements: async () => success({ javaMajor: 17, source: 'official' }),
     listAccounts: async () => success({ items: [{ accountId: offline, kind: 'offline', displayName: 'Offline', gameName: 'Offline', ready: true }] }),
     onlineAccounts: async action => {
       if (action.kind === 'beginMicrosoft') { starts++; return new Promise<OnlineAccountsResult>(resolve => { finishLogin = resolve; }); }

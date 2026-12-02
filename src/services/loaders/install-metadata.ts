@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { PreparedInstallMetadata } from '../catalog/install-metadata.js';
 import type { InstallMetadataService } from '../catalog/install-metadata.js';
 import { CatalogError } from '../catalog/transport.js';
+import { JavaRuntimeError } from '../java/runtime.js';
 import type { LoaderProfile } from '../../core/loaders/types.js';
 import { parseLoaderProfile } from '../../core/loaders/metadata.js';
 import type { LoaderKind } from '../../shared/contracts/loaders.js';
@@ -54,7 +55,7 @@ export class LoaderInstallMetadataService {
       return { ...base, version: composed.version, plan: composed.plan, loader: { kind, version: loaderVersion,
         profileBody: loader.body, profileEvidence: loader.evidence, libraries, derivedDocument: composed.loaderDocument, environment } };
     } catch (error) {
-      if (error instanceof CatalogError) throw error;
+      if (error instanceof CatalogError || error instanceof JavaRuntimeError) throw error;
       if (error instanceof LoaderMavenError && (error.code === 'NETWORK_FAILED' || error.code === 'CANCELLED')) throw new CatalogError('CATALOG_UNAVAILABLE');
       throw new CatalogError('UNTRUSTED_MANIFEST');
     }

@@ -1,5 +1,5 @@
 import { MESSAGES } from '../shared/locales/messages.js';
-import { useLauncher } from './launcher-state.js';
+import { openMinecraftDownloads, useLauncher } from './launcher-state.js';
 import { useDesktop } from './desktop-state.js';
 import { AccountsPanel } from './AccountsPanel.js';
 import { Avatar } from './Avatar.js';
@@ -45,7 +45,7 @@ export function InstanceLaunchPanel() {
       <PluginSlot name="home.instance" />
     </> : !has('instances.v1') ? <p role="status">{status === 'connecting' ? MESSAGES.connecting : MESSAGES.rootsUnavailable}</p>
       : <div className="empty-state"><h3>{MESSAGES.uiStartHere}</h3><p>{MESSAGES.uiFirstInstall}</p>
-        <button onClick={state.rootId ? state.openMinecraftDownloads : () => { state.setPage('settings'); }}>
+        <button onClick={state.rootId ? openMinecraftDownloads : () => { state.setPage('settings'); }}>
           {state.rootId ? MESSAGES.uiInstallGame : MESSAGES.chooseStorage}</button></div>}
   </section>;
 }

@@ -1,7 +1,8 @@
 import { parseManifest } from '../../core/version/manifest.js';
 import type { ManifestEntry } from '../../core/version/manifest.js';
-import { resolveClientVersion } from '../../core/version/resolve.js';
+import { resolveClientVersion, resolveInstallRequirements } from '../../core/version/resolve.js';
 import type { ResolvedClientVersion, VersionEnvironment } from '../../core/version/types.js';
+import type { InstallRequirements } from '../../shared/contracts/catalog.js';
 import type { RecordEnvelope } from '../storage/records.js';
 import { parseCatalogCache } from '../storage/catalog-cache.js';
 import type { CatalogCache } from '../storage/catalog-cache.js';
@@ -21,6 +22,8 @@ interface Loaded { entries: ManifestEntry[]; cache: CatalogCache; cached: boolea
 export class CatalogService {
   private loaded: Loaded | undefined;
   private loading: Promise<Loaded> | undefined;
+  private readonly requirements = new Map<string, InstallRequirements>();
+  private readonly pendingRequirements = new Map<string, Promise<InstallRequirements>>();
   private retryAt = 0;
   constructor(private readonly reader: MetadataReader, private readonly repository: Repository, private readonly now: () => number = Date.now) {}
   private load(): Promise<Loaded> {
@@ -71,27 +74,51 @@ export class CatalogService {
     return { page: { items: items.slice(offset, end).map(entry => ({ mcVersionId: entry.id, type: entry.type, releaseTime: entry.releaseTime, status: 'candidate' })),
       ...(end < items.length ? { nextCursor: `v1.${loaded.cache.sha256}.${query.channel}.${end}` } : {}) }, fetchedAt: loaded.cache.fetchedAt, cached: loaded.cached };
   }
+  /** Shares bounded, manifest-bound Java checks between selection and installation admission. */
+  async installRequirements(id: string): Promise<InstallRequirements> {
+    const loaded = await this.load();
+    const key = `${loaded.cache.sha256}:${id}`;
+    const cached = this.requirements.get(key);
+    if (cached) return cached;
+    const pending = this.pendingRequirements.get(key);
+    if (pending) return pending;
+    if (this.pendingRequirements.size >= 8) throw new CatalogError('CATALOG_UNAVAILABLE');
+    const check = this.readVersionDocuments(id, loaded.entries).then(({ documents }) => resolveInstallRequirements(id, documents));
+    const result = check.then(requirements => {
+      if (this.requirements.size >= 32) this.requirements.delete(this.requirements.keys().next().value!);
+      this.requirements.set(key, requirements);
+      return requirements;
+    }).catch(error => { throw error instanceof CatalogError ? error : new CatalogError('UNTRUSTED_MANIFEST'); });
+    this.pendingRequirements.set(key, result);
+    try { return await result; } finally { this.pendingRequirements.delete(key); }
+  }
+
   /** Resolves only descriptors found in the official manifest, verifying SHA1 before parsing or inheriting. */
   async resolve(id: string, environment: VersionEnvironment): Promise<{ version: ResolvedClientVersion; metadataSha1: string; metadataSha1ByVersion: Record<string, string>; versionDocuments: Record<string, string> }> {
-    const loaded = await this.load(); const documents: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
-    const entries = new Map(loaded.entries.map(entry => [entry.id, entry]));
-    let next: string | undefined = id; let metadataSha1 = '';
+    const loaded = await this.load();
+    try {
+      const { documents, metadataSha1ByVersion, versionDocuments } = await this.readVersionDocuments(id, loaded.entries);
+      return { version: resolveClientVersion(id, documents, environment), metadataSha1: metadataSha1ByVersion[id]!, metadataSha1ByVersion, versionDocuments };
+    } catch (error) { throw error instanceof CatalogError ? error : new CatalogError('UNTRUSTED_MANIFEST'); }
+  }
+
+  private async readVersionDocuments(id: string, manifest: readonly ManifestEntry[]) {
+    const documents: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    const entries = new Map(manifest.map(entry => [entry.id, entry]));
+    let next: string | undefined = id;
     const metadataSha1ByVersion: Record<string, string> = Object.create(null) as Record<string, string>;
     const versionDocuments: Record<string, string> = Object.create(null) as Record<string, string>;
-    try {
-      while (next !== undefined) {
-        if (Object.hasOwn(documents, next) || Object.keys(documents).length >= 32) throw new CatalogError('UNTRUSTED_MANIFEST');
-        const entry = entries.get(next); if (!entry) throw new CatalogError('INVALID_ARGUMENT');
-        const document = await this.reader.read(entry.url, entry.sha1);
-        if (document.sha1 !== entry.sha1) throw new CatalogError('UNTRUSTED_MANIFEST');
-        metadataSha1ByVersion[next] = document.sha1;
-        versionDocuments[next] = document.body;
-        if (!metadataSha1) metadataSha1 = document.sha1;
-        const value: unknown = JSON.parse(document.body); documents[next] = value;
-        if (typeof value !== 'object' || value === null || !('id' in value) || value.id !== next) throw new CatalogError('UNTRUSTED_MANIFEST');
-        next = 'inheritsFrom' in value && typeof value.inheritsFrom === 'string' ? value.inheritsFrom : undefined;
-      }
-      return { version: resolveClientVersion(id, documents, environment), metadataSha1, metadataSha1ByVersion, versionDocuments };
-    } catch (error) { throw error instanceof CatalogError ? error : new CatalogError('UNTRUSTED_MANIFEST'); }
+    while (next !== undefined) {
+      if (Object.hasOwn(documents, next) || Object.keys(documents).length >= 32) throw new CatalogError('UNTRUSTED_MANIFEST');
+      const entry = entries.get(next); if (!entry) throw new CatalogError('INVALID_ARGUMENT');
+      const document = await this.reader.read(entry.url, entry.sha1);
+      if (document.sha1 !== entry.sha1) throw new CatalogError('UNTRUSTED_MANIFEST');
+      metadataSha1ByVersion[next] = document.sha1;
+      versionDocuments[next] = document.body;
+      const value: unknown = JSON.parse(document.body); documents[next] = value;
+      if (typeof value !== 'object' || value === null || !('id' in value) || value.id !== next) throw new CatalogError('UNTRUSTED_MANIFEST');
+      next = 'inheritsFrom' in value && typeof value.inheritsFrom === 'string' ? value.inheritsFrom : undefined;
+    }
+    return { documents, metadataSha1ByVersion, versionDocuments };
   }
 }

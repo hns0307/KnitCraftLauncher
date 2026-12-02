@@ -13,7 +13,6 @@ import { rendererTaskReads, TaskQuerySession } from './task-query.js';
 export type Page = string;
 interface LauncherState {
   page: Page; setPage(page: Page): void; rootId: string | undefined; setRoot(rootId: string | undefined): void;
-  openMinecraftDownloads(): void;
   roots: RootSummary[]; rootError: MessageKey | undefined; refreshRoots(): Promise<void>;
   identityProviders: { microsoft: boolean; yggdrasil: boolean } | undefined;
   profileError: MessageKey | undefined; accounts: LauncherAccount[]; accountId: string | undefined; selectAccount(id: string | undefined): void;
@@ -34,10 +33,6 @@ let current: { rootId: string; session: TaskQuerySession; busy: boolean; generat
 /** Shared renderer projections survive navigation. IO remains behind the narrow preload bridge. */
 export const useLauncher = create<LauncherState>((set, get) => ({
   page: 'home', setPage: page => { set({ page }); }, rootId: undefined,
-  openMinecraftDownloads: () => {
-    window.dispatchEvent(new Event('oucl:vanilla-downloads'));
-    get().setPage('downloads');
-  },
   setRoot: rootId => { if (rootId !== get().rootId) {
     const prior = get();
     if (prior.rootId && prior.instanceId) selectedInstances.set(prior.rootId, prior.instanceId);
@@ -133,3 +128,9 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     finally { pendingTaskReads.delete(pendingKey); }
   },
 }));
+
+/** Opens the Minecraft catalog from an install shortcut. */
+export function openMinecraftDownloads(): void {
+  window.dispatchEvent(new Event('oucl:vanilla-downloads'));
+  useLauncher.getState().setPage('downloads');
+}
