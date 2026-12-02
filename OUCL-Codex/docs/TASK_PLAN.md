@@ -4,6 +4,8 @@
 
 ## 1. 使用方式与状态
 
+2026-12-02 根 README 维护。补齐 Windows 发行版下载、首次启动、功能条件与源码运行指引，经发行制品、相对链接、界面文案和构建脚本核对后通过 PR 交付。 [#51](https://github.com/hns0307/OUCL/issues/51)
+
 2026-12-01 协作规则审查。核对根级 AGENTS.md 和开发流程中的审批说明、目录及验证入口。交付依据为相对链接、实际脚本、覆盖率参数和 CI 配置的对照结果，通过 PR 提交修订。[#35](https://github.com/hns0307/OUCL/issues/35) · [#36](https://github.com/hns0307/OUCL/issues/36)
 
 2026-12-01 Windows CI 维护按 G2 执行。验收以 GitHub Actions 的应用检查、Windows 运行时与 EXE 打包、依赖审计作业结果为准。 [#32](https://github.com/hns0307/OUCL/issues/32)
