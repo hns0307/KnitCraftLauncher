@@ -588,3 +588,7 @@
 ## 2026-12-02 启动器主仓库迁移
 
 用户指定主启动器和仓库名为 KnitCraftLauncher，要求迁移现有启动器、将 OUCL 仓库收为社团插件并同步 Issue 和 PR 历史。主版沿用现有随包插件宿主与通用能力，OUCL 校园版以子模块固定社团插件修订并追加发行版清单。两版沿用现有 IPC 和持久化数据契约。原 OUCL 公开 Issue 和 PR 以带原链接的快照存档。
+
+## 2026-12-02 修复安装游戏入口
+
+用户要求“完成Issue4,提交PR并合并”。本次 G2 维护覆盖首页和侧栏的安装入口、安装表单保留、回归验证及 PR 合并。 [KnitCraftLauncher #4](https://github.com/hns0307/KnitCraftLauncher/issues/4)

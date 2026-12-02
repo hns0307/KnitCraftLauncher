@@ -45,7 +45,7 @@ export function InstanceLaunchPanel() {
       <PluginSlot name="home.instance" />
     </> : !has('instances.v1') ? <p role="status">{status === 'connecting' ? MESSAGES.connecting : MESSAGES.rootsUnavailable}</p>
       : <div className="empty-state"><h3>{MESSAGES.uiStartHere}</h3><p>{MESSAGES.uiFirstInstall}</p>
-        <button onClick={() => { state.setPage(state.rootId ? 'downloads' : 'settings'); }}>
+        <button onClick={state.rootId ? state.openMinecraftDownloads : () => { state.setPage('settings'); }}>
           {state.rootId ? MESSAGES.uiInstallGame : MESSAGES.chooseStorage}</button></div>}
   </section>;
 }

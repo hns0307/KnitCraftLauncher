@@ -16,6 +16,8 @@
 
 ### 当前授权范围（每次开发首先核对）
 
+2026-12-02 G2 维护。首页和侧栏的“安装游戏”均进入 Minecraft 版本列表。标准版 Electron 45 离线夹具验证两个入口从四个资源标签返回首页后的落点，以及所选版本、实例名称和隔离选项的保留。 [KnitCraftLauncher #4](https://github.com/hns0307/KnitCraftLauncher/issues/4)
+
 2026-12-02 启动器主仓库迁移。用户要求以 KnitCraftLauncher 为主仓库，将 OUCL 收为社团插件仓库并同步 Issue 和 PR 历史。验收覆盖两个发行版的清单、隔离的 Electron 冒烟、Windows EXE 打包及历史记录核对。
 
 2026-12-02 G2 维护覆盖 #42–#44、#53–#62。离线 Electron 45 验证启动器五个页面和独立的桌面交互夹具。真实 SQLite worker 验证 999/1000 条会话、重开、登记失败及任务查询。Windows 工程、运行时与依赖检查见本次维护 PR。
