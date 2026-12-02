@@ -12,7 +12,9 @@ import type { CatalogCache } from '../src/services/storage/catalog-cache.js';
 import type { RecordEnvelope } from '../src/services/storage/records.js';
 import { StorageClient } from '../src/services/workers/storage-client.js';
 import { catalogFailure, isCatalogQuery, isCatalogResult } from '../src/shared/contracts/catalog.js';
+import type { CatalogQuery } from '../src/shared/contracts/catalog.js';
 import { handleCatalog } from '../src/ipc/catalog.js';
+import { readCatalogView } from '../src/ui/version-catalog.js';
 
 const stamp = '2026-10-24T00:00:00.000Z'; const now = Date.parse(stamp);
 const descriptor = { id: '1.21.1', mainClass: 'net.minecraft.client.main.Main', javaVersion: { majorVersion: 21 },
@@ -73,6 +75,38 @@ test('catalog paginates by source revision and does not claim runtime compatibil
   assert.equal((await service.list({ channel: 'snapshot', limit: 10 })).page.items.length, 1);
   for (const query of [{ channel: 'release' as const, limit: 0 }, { channel: 'release' as const, limit: 101 }, { channel: 'release' as const, limit: 1, cursor: 'bad' }, { channel: 'snapshot' as const, limit: 1, cursor: page.page.nextCursor },
     { channel: 'release' as const, limit: 1, cursor: page.page.nextCursor!.replace(/\.1$/, '.999999') }]) await assert.rejects(service.list(query), { code: 'INVALID_ARGUMENT' });
+});
+
+test('catalog search reads past the first page of both release and snapshot categories', async () => {
+  const versions = [
+    ...Array.from({ length: 100 }, (_, i) => ({ ...entry, id: `release-${i}` })),
+    { ...entry, id: '1.2.1' },
+    ...Array.from({ length: 200 }, (_, i) => ({ ...entry, id: `snapshot-${i}`, type: 'snapshot' })),
+    { ...entry, id: '23w05a', type: 'snapshot' },
+  ];
+  const reader = new OfficialMetadataReader(async () => new Response(JSON.stringify({ versions })));
+  const service = new CatalogService(reader, new MemoryRepository(), () => now);
+  const requestId = '00000000-0000-4000-8000-000000000001';
+  const bridge = {
+    catalog: (payload: CatalogQuery) => handleCatalog({ contractVersion: 1, requestId, payload }, true, requestId, query => service.list(query)),
+  };
+  const { signal } = new AbortController();
+
+  for (const [channel, version, count] of [['release', '1.2.1', 101], ['snapshot', '23w05a', 201]] as const) {
+    const query = { channel, limit: 100 };
+    const page = await readCatalogView(bridge, query, false, signal);
+    assert.ok('data' in page);
+    assert.equal(page.data.items.length, 100);
+    assert.ok(page.data.nextCursor);
+    assert.ok(page.data.items.every(item => item.mcVersionId !== version));
+
+    const catalog = await readCatalogView(bridge, query, true, signal);
+    assert.ok('data' in catalog);
+    assert.equal(catalog.data.items.length, count);
+    assert.equal(catalog.data.items.at(-1)?.mcVersionId, version);
+    assert.ok(catalog.data.items.every(item => item.type === channel));
+    assert.equal(catalog.data.nextCursor, undefined);
+  }
 });
 
 test('stale verified cache works offline with its original timestamp and bounded refresh retries', async () => {
