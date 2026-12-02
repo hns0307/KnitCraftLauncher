@@ -166,3 +166,9 @@ export const useLauncher = create<LauncherState>((set, get) => ({
     finally { pendingTaskReads.delete(pendingKey); }
   },
 }));
+
+/** Opens the Minecraft catalog from an install shortcut. */
+export function openMinecraftDownloads(): void {
+  window.dispatchEvent(new Event('oucl:vanilla-downloads'));
+  useLauncher.getState().setPage('downloads');
+}

@@ -35,9 +35,41 @@ const top = (page: string) => element<HTMLButtonElement>(`.top-nav [data-page="$
 const tools = (text: string) => button('.feature-center-tabs button', text);
 const tab = (text: string) => button('.download-tabs button', text);
 
+async function verifyInstallNavigation() {
+  top('downloads');
+  await until(() => document.querySelector('.version-select'), 'Minecraft version list');
+  element<HTMLButtonElement>('.version-select').click();
+  const name = () => element<HTMLInputElement>('.install-confirm input');
+  const isolation = () => element<HTMLSelectElement>(`.install-confirm select[aria-label="${m.isolationOn}"]`);
+  await until(() => document.querySelector<HTMLInputElement>('.install-confirm input')?.value === '1.20.1'
+    && document.querySelector<HTMLButtonElement>('.install-confirm .primary')?.disabled === false, 'Install form');
+  const draft = 'Navigation draft';
+  edit(name(), draft);
+  edit(isolation(), 'off');
+
+  for (const label of [m.uiMods, m.uiResourcepacks, m.uiShaders, m.uiLibrary]) {
+    for (const selector of ['.selected-instance .empty-state button', '.add-game']) {
+      await tab(label);
+      check(element('.download-tabs [aria-pressed="true"]').textContent === label, `Could not select ${label}`);
+      top('home');
+      await until(() => document.querySelector('.top-nav [data-page="home"][aria-current="page"]'), 'Home navigation');
+      element<HTMLButtonElement>(selector).click();
+      const path = `${label} via ${selector}`;
+      await until(() => document.querySelector('.top-nav [data-page="downloads"][aria-current="page"]')
+        && element('.download-tabs [aria-pressed="true"]').textContent === 'Minecraft'
+        && !element('.version-select').closest('[hidden]'), `Minecraft version list from ${path}`);
+      check(element('.selected-version').textContent === '1.20.1' && name().value === draft && isolation().value === 'off',
+        `Install form changed from ${path}`);
+    }
+  }
+  top('home');
+}
+
 export async function verifyMaintenance() {
   const rootId = crypto.randomUUID(), offline = crypto.randomUUID(), online = crypto.randomUUID();
   const instances: InstanceSummary[] = ['First', 'Second'].map(displayName => ({ displayName, instanceId: crypto.randomUUID(), mcVersionId: '1.20.1', isolation: 'on', revision: 7, state: 'ready' }));
+  let visibleInstances: InstanceSummary[] = [];
+  let registered = false;
   let available = false, rootReads = 0, onlineTimeout = false, signedOut = false, starts = 0;
   let finishLogin: ((r: OnlineAccountsResult) => void) | undefined;
   let relay: MultiplayerRelay | null = null;
@@ -52,8 +84,13 @@ export async function verifyMaintenance() {
   const tasks: TaskSnapshot[] = rows.slice(2).map(row => ({ taskId: row.taskId, kind: 'download', state: 'needsRecovery', stage: 'needsRecovery', bytesDone: 0, revision: 2 }));
   const added: ResourcePayloads['resources:addToInstance'][] = [], retries: ResourcePayloads['resources:download'][] = [];
   const bridge = {
-    handshake: async () => success({ selectedVersion: 1, sessionId: crypto.randomUUID(), capabilities: ['roots.v1', 'instances.v1', 'accounts.v1', 'accounts.online.v1', 'skin.v1', 'multiplayer.v1', 'settings.v1', 'downloads.v1', 'resources.v1', 'resources.search.v1'] }),
-    listRoots: async () => { rootReads++; return success({ items: [{ rootId, label: 'Removable', available }] }); },
+    handshake: async () => success({ selectedVersion: 1, sessionId: crypto.randomUUID(), capabilities: ['roots.v1', 'instances.v1', 'catalog.v1', 'accounts.v1', 'accounts.online.v1', 'skin.v1', 'multiplayer.v1', 'settings.v1', 'downloads.v1', 'resources.v1', 'resources.search.v1'] }),
+    listRoots: async () => { rootReads++; return success({ items: registered ? [{ rootId, label: 'Removable', available }] : [] }); },
+    catalog: async () => {
+      const releaseTime = '2023-06-12T00:00:00.000Z';
+      return success({ page: { items: [{ mcVersionId: '1.20.1', type: 'release', releaseTime, status: 'verified' }] }, fetchedAt: releaseTime, cached: true });
+    },
+    installRequirements: async () => success({ javaMajor: 17, source: 'official' }),
     listAccounts: async () => success({ items: [{ accountId: offline, kind: 'offline', displayName: 'Offline', gameName: 'Offline', ready: true }] }),
     onlineAccounts: async action => {
       if (action.kind === 'beginMicrosoft') { starts++; return new Promise<OnlineAccountsResult>(resolve => { finishLogin = resolve; }); }
@@ -73,7 +110,7 @@ export async function verifyMaintenance() {
       if (payload.expectedRevision !== revision) return profileFailure<'settings:downloadsUpdate'>(id, 'REVISION_CONFLICT', id);
       downloads = payload.preferences; revision++; return success({ revision, ...downloads });
     },
-    listInstances: async () => success({ items: instances }),
+    listInstances: async () => success({ items: visibleInstances }),
     listInstancesV2: async () => ({ contractVersion: 2, requestId: crypto.randomUUID(), ok: true, data: { items: [] } }),
     listTasks: async query => success({ items: tasks.filter(t => !query.state || query.state === t.state) }),
     getTask: async id => success({ snapshot: tasks.find(t => t.taskId === id)! }),
@@ -95,8 +132,16 @@ export async function verifyMaintenance() {
     const before = rootReads; await button('.first-run-guide button', m.firstRunRetry);
     await until(() => rootReads > before, 'Home did not read roots');
   }
-  await recheck(); check(!useLauncher.getState().rootId, 'Disconnected root');
-  available = true; await recheck();
+  await recheck(); check(!useLauncher.getState().rootId, 'No registered game directory');
+  await button('.selected-instance button', m.chooseStorage);
+  await until(() => document.querySelector('.top-nav [data-page="settings"][aria-current="page"]'), 'Settings without a game directory');
+  top('home');
+  registered = true; available = true; await recheck();
+  await until(() => useLauncher.getState().instancesComplete
+    && document.querySelector('.selected-instance .empty-state button')?.textContent === m.uiInstallGame, 'Empty registered game directory');
+  await verifyInstallNavigation();
+  visibleInstances = instances;
+  await useLauncher.getState().refreshGame();
   await until(() => document.querySelectorAll('.instance-item').length === 2, 'Reconnected instances');
   element<HTMLButtonElement>(`[data-instance-id="${instances[1]!.instanceId}"]`).click();
   edit(element<HTMLSelectElement>('.account-chooser select'), online); await delay(20);
