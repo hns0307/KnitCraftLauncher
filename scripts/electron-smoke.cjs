@@ -1,4 +1,4 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, dialog } = require('electron');
 const { mkdir, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -15,6 +15,57 @@ if (offlineCatalog) {
 }
 const timeout = setTimeout(() => { console.error('SMOKE_TIMEOUT'); app.exit(1); }, 45000);
 let finished = false;
+let fixedPackPlugin;
+
+async function verifyFixedPack(window) {
+  const selector = JSON.stringify('[data-plugin="oucl.fixed-pack-preview"] button');
+  const run = script => window.webContents.executeJavaScript(script);
+  const waitForEntry = enabled => run(`(async () => {
+    const deadline = Date.now() + 3000;
+    do {
+      if (Boolean(document.querySelector(${selector})) === ${enabled}) return true;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    } while (Date.now() < deadline);
+    return false;
+  })()`);
+  await run(`document.querySelector('.top-nav button[data-page="downloads"]').click()`);
+  assert.equal(await waitForEntry(true), true);
+
+  const showOpenDialog = dialog.showOpenDialog;
+  let finishSelection;
+  let chooserCalls = 0;
+  let notifyChooser;
+  const chooserOpened = new Promise(resolve => { notifyChooser = resolve; });
+  dialog.showOpenDialog = () => {
+    chooserCalls++;
+    notifyChooser();
+    return new Promise(resolve => { finishSelection = resolve; });
+  };
+  try {
+    await run(`document.querySelector(${selector}).click()`);
+    await chooserOpened;
+    const draining = fixedPackPlugin.deactivate();
+    assert.equal(fixedPackPlugin.activate(), false);
+    await run("window.dispatchEvent(new Event('focus'))");
+    assert.equal(await waitForEntry(false), true);
+    const disabled = await run('window.oucl.inspectFixedPack(crypto.randomUUID())');
+    assert.equal(disabled.ok, false);
+    assert.equal(disabled.error.code, 'UNAVAILABLE');
+    assert.equal(chooserCalls, 1);
+    finishSelection({ canceled: false, filePaths: ['late.mrpack'] });
+    await draining;
+    assert.equal(fixedPackPlugin.activate(), true);
+    await run("window.dispatchEvent(new Event('focus'))");
+    assert.equal(await waitForEntry(true), true);
+    dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+    const restored = await run('window.oucl.inspectFixedPack(crypto.randomUUID())');
+    assert.equal(restored.ok, true);
+    assert.equal(restored.data.state, 'cancelled');
+  } finally {
+    finishSelection?.({ canceled: true, filePaths: [] });
+    dialog.showOpenDialog = showOpenDialog;
+  }
+}
 
 async function run(window) {
   if (finished) return;
@@ -110,6 +161,7 @@ async function run(window) {
       await writeFile(path.join(directory, `${name === 'announcements' ? 'forum' : name}.png`), (await window.webContents.capturePage()).toPNG());
       const overflow = await window.webContents.executeJavaScript('document.documentElement.scrollWidth > innerWidth'); assert.equal(overflow, false, name);
     }
+    await verifyFixedPack(window);
     const settings = await window.webContents.executeJavaScript(`(async()=>{
       const old = await window.oucl.getSettings(); const changed = await window.oucl.updateSettings(crypto.randomUUID(), {expectedRevision:old.data.revision,patch:{memoryMiB:1024,isolationDefault:false}});
       const stale = await window.oucl.updateSettings(crypto.randomUUID(), {expectedRevision:old.data.revision,patch:{memoryMiB:2048}});
@@ -123,7 +175,7 @@ async function run(window) {
       timestamp: new Date().toISOString(), status: 'PASS', electron: process.versions.electron, node: process.versions.node,
       contextIsolation: prefs.contextIsolation, sandbox: prefs.sandbox, nodeIntegration: prefs.nodeIntegration,
       bridgeMethods: renderer.bridgeKeys, rendererHasNoNode: renderer.nodeAbsent, handshake: 'PASS', businessCapabilities: renderer.result.data.capabilities, popupDenied: true,
-      modBridgeSchemaAndRootChecks: true,
+      modBridgeSchemaAndRootChecks: true, fixedPackPluginLifecycle: true,
       actualOfflineAccountDomCreation: true, accountUuidNotExposed: true, javaChooserOperated: false,
       rootsList: 'PASS', directoryButtonRendered: true, nativePickerSelected: false,
       officialCatalogLoaded: !offlineCatalog, localCatalogFixture: offlineCatalog, visibleCatalogItems: catalog.count, firstCatalogVersion: catalog.first,
@@ -152,7 +204,7 @@ async function run(window) {
     window.webContents.once('did-finish-load', () => { void run(window); });
   });
   if (offlineCatalog) require('./electron-network-fixture.cjs')(globalThis.fetch);
-  require('../dist/main/index.cjs');
+  ({ fixedPackPlugin } = require('../dist/main/index.cjs'));
 })();
 
 

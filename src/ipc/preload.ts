@@ -11,7 +11,7 @@ import { CATALOG_CHANNEL, catalogFailure, isCatalogQuery, isCatalogResult } from
 import type { CatalogQuery, CatalogResult } from '../shared/contracts/catalog.js';
 import { createInstanceBridge } from './preload-instances.js';
 import { createTargetBridge } from './preload-task-targets.js';
-import { createPacksBridge } from './preload-packs.js';
+import { createBuiltinPluginBridges } from './plugin-bridges.js';
 import { createOnlineToolsBridge } from './preload-online-tools.js';
 import { createDistributionBridge } from './preload-distribution.js';
 import { createDistributionExecutionBridge } from './preload-distribution-execution.js';
@@ -42,7 +42,7 @@ const bridge: LauncherBridge = Object.freeze({
   ...createOnlineToolsBridge(ipcRenderer),
   ...createDistributionBridge(ipcRenderer),
   ...createDistributionExecutionBridge(ipcRenderer),
-  ...createPacksBridge(),
+  ...createBuiltinPluginBridges(),
   ...createInstanceBridge(),
   ...createTargetBridge(),
   ...createProfilesBridge(),

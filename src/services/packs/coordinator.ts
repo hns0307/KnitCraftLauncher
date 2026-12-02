@@ -8,14 +8,20 @@ export class FixedPackCoordinator {
   private workerActive = false;
   constructor(private readonly preview: (file: string, signal: AbortSignal) => Promise<FixedPackPreview>) {}
   removeSender(sender: number): void { this.pending.get(sender)?.controller.abort(); }
-  inspect(sender: number, id: string, trusted: () => boolean, choose: () => Promise<string | undefined>): Promise<PackData> {
+  /** Cancels current requests and keeps ownership until their chooser or worker settles. */
+  async drain(): Promise<void> {
+    const pending = [...this.pending.values()];
+    for (const request of pending) request.controller.abort();
+    await Promise.allSettled(pending.map(request => request.promise));
+  }
+  inspect(sender: number, id: string, trusted: () => boolean, choose: (signal: AbortSignal) => Promise<string | undefined>): Promise<PackData> {
     const existing = this.pending.get(sender);
     if (existing) return existing.id === id ? existing.promise : Promise.reject(new Error('UNAVAILABLE'));
     if (this.pending.size >= 16) return Promise.reject(new Error('UNAVAILABLE'));
     const controller = new AbortController();
     const promise = (async (): Promise<PackData> => {
       if (!trusted()) throw new Error('INVALID_SENDER');
-      const file = await choose();
+      const file = await choose(controller.signal);
       if (controller.signal.aborted || !trusted()) throw new Error('INVALID_SENDER');
       if (!file) return { state: 'cancelled' };
       if (this.workerActive) throw new Error('UNAVAILABLE');

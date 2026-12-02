@@ -11,7 +11,7 @@ import { TaskCenter } from './TaskCenter.js';
 import { activeTask } from './task-query.js';
 import { LaunchControls, useGameSessions } from './LaunchControls.js';
 import { ResourceBrowser } from './ResourceBrowser.js';
-import { FixedPackPreview } from './FixedPackPreview.js';
+import { PluginSlot } from './PluginSlot.js';
 import { ForumPage } from './ForumPage.js';
 import { useDesktop } from './desktop-state.js';
 import { Avatar } from './Avatar.js';
@@ -47,12 +47,28 @@ export function App() {
   const has = (name: Capability): boolean => capabilities.includes(name);
   useEffect(() => {
     let active = true;
-    if (!window.oucl) { setStatus('disconnected'); return; }
-    void window.oucl.handshake().then(async result => {
-      if (!active) return; setStatus(result.ok && result.data.capabilities.includes('instances.v1') ? 'connected' : 'disconnected');
-      if (result.ok) { setCapabilities(result.data.capabilities); await Promise.all([state.refreshProfiles(), state.refreshSettings()]); }
-    }).catch(() => { if (active) setStatus('disconnected'); });
-    return () => { active = false; };
+    let refreshId = 0;
+    let initialized = false;
+    const bridge = window.oucl;
+    if (!bridge) { setStatus('disconnected'); return; }
+    const refreshCapabilities = (): void => {
+      const requestId = ++refreshId;
+      void bridge.handshake().then(async result => {
+        if (!active || requestId !== refreshId) return;
+        if (!result.ok) {
+          if (!initialized) setStatus('disconnected');
+          return;
+        }
+        setCapabilities(result.data.capabilities);
+        setStatus(result.data.capabilities.includes('instances.v1') ? 'connected' : 'disconnected');
+        if (initialized) return;
+        initialized = true;
+        await Promise.all([state.refreshProfiles(), state.refreshSettings()]);
+      }).catch(() => { if (active && requestId === refreshId && !initialized) setStatus('disconnected'); });
+    };
+    refreshCapabilities();
+    window.addEventListener('focus', refreshCapabilities);
+    return () => { active = false; window.removeEventListener('focus', refreshCapabilities); };
   }, [setStatus, state.refreshProfiles, state.refreshSettings]);
   useEffect(() => {
     // Do not replace an explicit history cursor every 15 seconds while the player browses its pages.
@@ -98,7 +114,7 @@ export function App() {
       </aside></div>{instance && <ModPanel key={`${state.rootId}:${instance.instanceId}`} instance={instance} enabled={has('mods.v1')} targetsEnabled={has('task-targets.v1')}
         rootId={state.rootId} maintenanceEnabled={has('mods-maintenance-preview.v1')} />}</div>
       <div hidden={state.page !== 'downloads'}><div className="tabs download-tabs">{(['minecraft', 'mod', 'resourcepack', 'shader', 'library'] as const).map(id => <button key={id} aria-pressed={downloadTab === id} onClick={() => { setDownloadTab(id); }}>{id === 'minecraft' ? 'Minecraft' : id === 'mod' ? MESSAGES.uiMods : id === 'resourcepack' ? MESSAGES.uiResourcepacks : id === 'shader' ? MESSAGES.uiShaders : MESSAGES.uiLibrary}</button>)}</div>
-        <div hidden={downloadTab !== 'minecraft'}><div className="download-note"><span className="source-badge">Mojang</span><p>{MESSAGES.uiVanillaDownloadHint}</p></div><div className="install-layout"><VersionCatalog enabled={has('catalog.v1')} selected={versionId} onSelect={setVersionId} /><InstallPanel enabled={has('instances.v1')} loadersEnabled={has('loaders.v1')} rootId={state.rootId} versionId={versionId} /></div><FixedPackPreview enabled={has('packs.fixed-preview.v1')} /></div>
+        <div hidden={downloadTab !== 'minecraft'}><div className="download-note"><span className="source-badge">Mojang</span><p>{MESSAGES.uiVanillaDownloadHint}</p></div><div className="install-layout"><VersionCatalog enabled={has('catalog.v1')} selected={versionId} onSelect={setVersionId} /><InstallPanel enabled={has('instances.v1')} loadersEnabled={has('loaders.v1')} rootId={state.rootId} versionId={versionId} /></div><PluginSlot placement="downloads.minecraft" has={has} /></div>
         <div hidden={downloadTab === 'minecraft'}><ResourceBrowser enabled={has('resources.v1') && state.page === 'downloads' && downloadTab !== 'minecraft'}
           {...(instance ? { addonInstance: instance } : {})} modPlansEnabled={has('mods.v1')} {...(instance && state.instanceLoaders[instance.instanceId]?.kind !== 'vanilla' ? { instance } : {})}
           kind={downloadTab === 'resourcepack' ? 'resourcepack' : downloadTab === 'shader' ? 'shader' : 'mod'} libraryOnly={downloadTab === 'library'} /></div>

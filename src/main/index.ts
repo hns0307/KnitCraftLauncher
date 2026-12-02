@@ -105,8 +105,8 @@ import { ModInstallTaskService } from '../services/mods/install-tasks.js';
 import { ModPlanService } from '../services/mods/plans.js';
 import { INSTANCE_FOLDER_CHANNEL, INSTANCE_FOLDERS_CAPABILITY, instanceFolderFailure, isInstanceFolderRequest } from '../shared/contracts/instance-folders.js';
 import { InstanceFolderError, InstanceFolderService } from '../services/install/instance-folders.js';
-import { PACK_CAPABILITY, PACK_CHANNEL } from '../shared/contracts/packs.js';
-import { handleFixedPack } from '../ipc/packs.js';
+import { FIXED_PACK_PLUGIN } from '../shared/plugins/builtin.js';
+import { FixedPackPlugin } from './fixed-pack-plugin.js';
 import { FixedPackReader } from '../services/packs/fixed-reader.js';
 import { FixedPackCoordinator } from '../services/packs/coordinator.js';
 import { createElectronOnlineToolService } from './online-tools.js';
@@ -220,8 +220,25 @@ let launches: LaunchService | undefined; let gameAdapter: GameAdapter | undefine
 const javaSelections = new Map<string, Promise<string | undefined>>();
 const pendingSelections = new Set<string>();
 const fixedPackWorker = path.join(__dirname, '../workers/fixed-pack.cjs');
-const fixedPackReader = existsSync(fixedPackWorker) ? new FixedPackReader(fixedPackWorker) : undefined;
-const fixedPackCoordinator = fixedPackReader ? new FixedPackCoordinator((file, signal) => fixedPackReader.preview(file, signal)) : undefined;
+export const fixedPackPlugin = new FixedPackPlugin(() => {
+  if (!existsSync(fixedPackWorker)) return undefined;
+  const reader = new FixedPackReader(fixedPackWorker);
+  return new FixedPackCoordinator((file, signal) => reader.preview(file, signal));
+}, (channel, handler) => {
+  ipcMain.handle(channel, (event, input: unknown) => handler({
+    input, senderId: event.sender.id, traceId: randomUUID(),
+    trusted: () => trustedSender(event),
+    choose: async signal => {
+      const owner = BrowserWindow.fromWebContents(event.sender);
+      if (!owner || !trustedSender(event)) throw new Error('INVALID_SENDER');
+      await closeOnlineView(event.sender.id);
+      if (signal.aborted || !trustedSender(event)) throw new Error('INVALID_SENDER');
+      const selection = await dialog.showOpenDialog(owner, { properties: ['openFile'], filters: [{ name: 'Modrinth modpack', extensions: ['mrpack'] }] });
+      return selection.canceled ? undefined : selection.filePaths[0];
+    },
+  }));
+  return () => { ipcMain.removeHandler(channel); };
+});
 
 /** Authorizes exact application document, current window and primary frame before any service access. */
 function trustedSender(event: IpcMainInvokeEvent): boolean {
@@ -247,8 +264,8 @@ function createWindow(): BrowserWindow {
   window.webContents.on('did-start-navigation', (_event, _url, _inPlace, mainFrame) => { if (mainFrame) revokeExtensions(id); });
   window.webContents.on('render-process-gone', () => { revokeExtensions(id); });
   window.on('hide', () => { revokeExtensions(id, false); void multiplayer?.leave().catch(() => {}); });
-  window.webContents.once('destroyed', () => { sessions.delete(id); fixedPackCoordinator?.removeSender(id); targetAdapter?.removeSender(id); installerAdapter?.removeSender(id); gameAdapter?.removeSender(id); for (const key of javaSelections.keys()) if (key.startsWith(`${id}:`)) javaSelections.delete(key); });
-  window.webContents.on('did-start-navigation', (_event, _url, _inPlace, mainFrame) => { if (mainFrame) { fixedPackCoordinator?.removeSender(id); targetAdapter?.removeSender(id); installerAdapter?.removeSender(id); gameAdapter?.removeSender(id); } });
+  window.webContents.once('destroyed', () => { sessions.delete(id); fixedPackPlugin.removeSender(id); targetAdapter?.removeSender(id); installerAdapter?.removeSender(id); gameAdapter?.removeSender(id); for (const key of javaSelections.keys()) if (key.startsWith(`${id}:`)) javaSelections.delete(key); });
+  window.webContents.on('did-start-navigation', (_event, _url, _inPlace, mainFrame) => { if (mainFrame) { fixedPackPlugin.removeSender(id); targetAdapter?.removeSender(id); installerAdapter?.removeSender(id); gameAdapter?.removeSender(id); } });
   window.on('close', event => { if (launches?.hasRunningGames()) { event.preventDefault(); closeWhenGamesExit = true; window.hide(); } });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => { event.preventDefault(); });
@@ -384,8 +401,11 @@ else void app.whenReady().then(async () => {
     uuid: item.uuid, ready: item.ready,
   })), () => accountsFetch);
   for (const channel of SKIN_CHANNELS) ipcMain.handle(channel, (event, input: unknown) => handleSkin(channel, input, trustedSender(event), randomUUID(), skinCenter));
+  if (FIXED_PACK_PLUGIN.enabledByDefault) {
+    try { fixedPackPlugin.activate(); } catch { /* Leave the optional preview unavailable if IPC registration fails. */ }
+  }
   ipcMain.handle(HANDSHAKE_CHANNEL, (event, input: unknown) => {
-    return negotiateHandshake(input, trustedSender(event), sessions.get(event.sender.id) ?? '', randomUUID(), roots && catalog ? [ROOTS_CAPABILITY, CATALOG_CAPABILITY, ONLINE_TOOLS_CAPABILITY, ...(distributionFetch ? [DISTRIBUTION_CAPABILITY] : []), ...(distributionRuntime ? [DISTRIBUTION_EXECUTION_CAPABILITY] : []), ...(installerAdapter ? [INSTANCES_CAPABILITY, INSTANCES_V2_CAPABILITY, ...(instanceFolders ? [INSTANCE_FOLDERS_CAPABILITY] : []), TASKS_CAPABILITY, 'downloads.v1' as const] : []), ...(profiles ? PROFILE_CAPABILITIES : []), ...(microsoftAccounts ? [ONLINE_ACCOUNTS_CAPABILITY] : []), ...(skinCenter ? [SKIN_CAPABILITY] : []), ...(webExtensions ? [WEB_EXTENSIONS_CAPABILITY] : []), ...(multiplayer ? [MULTIPLAYER_CAPABILITY] : []), ...(desktop ? ['desktop.v1' as const] : []), ...(gameAdapter ? GAME_CAPABILITIES : []), ...(resources ? ['resources.v1' as const] : []), ...(loaders ? [LOADERS_CAPABILITY] : []), ...(mods && installerAdapter ? [MODS_CAPABILITY] : []), ...(targetAdapter ? [TARGET_CAPABILITY] : []), ...(fixedPackCoordinator ? [PACK_CAPABILITY] : []), ...(maintenancePreviews && mods ? [MAINTENANCE_PREVIEW_CAPABILITY] : [])] : []);
+    return negotiateHandshake(input, trustedSender(event), sessions.get(event.sender.id) ?? '', randomUUID(), roots && catalog ? [ROOTS_CAPABILITY, CATALOG_CAPABILITY, ONLINE_TOOLS_CAPABILITY, ...(distributionFetch ? [DISTRIBUTION_CAPABILITY] : []), ...(distributionRuntime ? [DISTRIBUTION_EXECUTION_CAPABILITY] : []), ...(installerAdapter ? [INSTANCES_CAPABILITY, INSTANCES_V2_CAPABILITY, ...(instanceFolders ? [INSTANCE_FOLDERS_CAPABILITY] : []), TASKS_CAPABILITY, 'downloads.v1' as const] : []), ...(profiles ? PROFILE_CAPABILITIES : []), ...(microsoftAccounts ? [ONLINE_ACCOUNTS_CAPABILITY] : []), ...(skinCenter ? [SKIN_CAPABILITY] : []), ...(webExtensions ? [WEB_EXTENSIONS_CAPABILITY] : []), ...(multiplayer ? [MULTIPLAYER_CAPABILITY] : []), ...(desktop ? ['desktop.v1' as const] : []), ...(gameAdapter ? GAME_CAPABILITIES : []), ...(resources ? ['resources.v1' as const] : []), ...(loaders ? [LOADERS_CAPABILITY] : []), ...(mods && installerAdapter ? [MODS_CAPABILITY] : []), ...(targetAdapter ? [TARGET_CAPABILITY] : []), ...fixedPackPlugin.capabilities, ...(maintenancePreviews && mods ? [MAINTENANCE_PREVIEW_CAPABILITY] : [])] : []);
   });
   for (const channel of ONLINE_TOOLS_CHANNELS) ipcMain.handle(channel, async (event, input: unknown) => {
     const owner = BrowserWindow.fromWebContents(event.sender);
@@ -407,15 +427,6 @@ else void app.whenReady().then(async () => {
     if (!trustedSender(event)) return distributionExecutionFailure(trace, 'INVALID_SENDER', trace);
     return distributionExecutionOwners.handle(event.sender.id, channel, input, () => trustedSender(event), trace);
   });
-  ipcMain.handle(PACK_CHANNEL, (event, input: unknown) => handleFixedPack(input, trustedSender(event), randomUUID(), async requestId => {
-    if (!fixedPackCoordinator) throw new Error('UNAVAILABLE');
-    return fixedPackCoordinator.inspect(event.sender.id, requestId, () => trustedSender(event), async () => {
-      const owner = BrowserWindow.fromWebContents(event.sender); if (!owner || !trustedSender(event)) throw new Error('INVALID_SENDER');
-      await closeOnlineView(event.sender.id);
-      const selection = await dialog.showOpenDialog(owner, { properties: ['openFile'], filters: [{ name: 'Modrinth modpack', extensions: ['mrpack'] }] });
-      return selection.canceled ? undefined : selection.filePaths[0];
-    });
-  }));
   ipcMain.handle(TARGET_CHANNEL, (event, input: unknown) => {
     const traceId = randomUUID();
     if (targetAdapter) return targetAdapter.handle(input, trustedSender(event), event.sender.id, traceId);
@@ -539,6 +550,8 @@ app.on('before-quit', event => {
     await multiplayer?.leave();
     if (launches && !await launches.close()) { closeWhenGamesExit = true; for (const window of BrowserWindow.getAllWindows()) window.hide(); shutdownInProgress = false; return; }
     microsoftAccounts?.close();
+    // Native pickers may only settle after their window closes during application quit.
+    void fixedPackPlugin.deactivate();
     await Promise.all([skinCenter?.close(), webExtensions?.close(), multiplayer?.close()]);
     await distributionExecutionOwners.close();
     await Promise.all([...onlineToolAdapters.values()].map(adapter => adapter.dispose())); onlineToolAdapters.clear();

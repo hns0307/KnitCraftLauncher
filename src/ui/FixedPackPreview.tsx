@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { PackData } from '../shared/contracts/packs.js';
+import { FIXED_PACK_PLUGIN } from '../shared/plugins/builtin.js';
 import { MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
 
@@ -13,7 +14,7 @@ export function FixedPackPreview({ enabled }: { enabled: boolean }) {
       if (reply.ok) setResult(reply.data); else setError(reply.error.messageKey);
     } catch { setError('unavailable'); } finally { setBusy(false); }
   }
-  return <section className="panel"><h2>{MESSAGES.packInspectTitle}</h2><p>{MESSAGES.packInspectHint}</p>
+  return <section className="panel" data-plugin={FIXED_PACK_PLUGIN.id}><h2>{MESSAGES.packInspectTitle}</h2><p>{MESSAGES.packInspectHint}</p>
     <button disabled={!enabled || busy} onClick={() => { void inspect(); }}>{MESSAGES.packInspectButton}</button>
     {busy && <p role="status">{MESSAGES.packInspectWaiting}</p>}
     {error && <p role="alert">{MESSAGES[error]}</p>}

@@ -4,6 +4,8 @@
 
 ## 1. 使用方式与状态
 
+2026-12-02 内置插件宿主（#64）。固定整合包预览迁移进入 G2，只迁移原预览通道、握手能力与 Minecraft 下载页入口。按审批范围验证启停与请求排空。官方外壳、首页及其他领域迁移属于后续增量。[设计草案](../../docs/PLUGIN_HOST_DRAFT.md) · [#64](https://github.com/hns0307/OUCL/issues/64)
+
 2026-12-02 根 README 维护。补齐 Windows 发行版下载、首次启动、功能条件与源码运行指引，经发行制品、相对链接、界面文案和构建脚本核对后通过 PR 交付。 [#51](https://github.com/hns0307/OUCL/issues/51)
 
 2026-12-01 协作规则审查。核对根级 AGENTS.md 和开发流程中的审批说明、目录及验证入口。交付依据为相对链接、实际脚本、覆盖率参数和 CI 配置的对照结果，通过 PR 提交修订。[#35](https://github.com/hns0307/OUCL/issues/35) · [#36](https://github.com/hns0307/OUCL/issues/36)
