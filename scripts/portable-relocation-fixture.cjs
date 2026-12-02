@@ -33,7 +33,8 @@ async function verifyGameReadSave(instance) {
     try {
       if (await readFile(opened, 'utf8') === saveData) return;
     } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
+      // Windows can briefly deny reads while the fixture JVM closes its copy.
+      if (error.code !== 'ENOENT' && error.code !== 'EBUSY') throw error;
     }
     await delay(50);
   }
