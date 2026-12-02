@@ -140,11 +140,11 @@ export function MultiplayerCenter({ enabled, instanceNames }: Props) {
       <summary>{copy.settingsHeading}</summary>
       <p>{copy.settingsHint}</p>
       <label>{copy.relayAddress}<input disabled={!enabled || busy || active} value={relay.address} placeholder="tcp://relay.example.net:11010" maxLength={270}
-        onChange={event => setRelay(value => ({ ...value, address: event.currentTarget.value }))} /></label>
+        onChange={event => { const address = event.currentTarget.value; setRelay(value => ({ ...value, address })); }} /></label>
       <label>{copy.relayPin}<input disabled={!enabled || busy || active} value={relay.publicKey} maxLength={44}
-        onChange={event => setRelay(value => ({ ...value, publicKey: event.currentTarget.value }))} /></label>
+        onChange={event => { const publicKey = event.currentTarget.value; setRelay(value => ({ ...value, publicKey })); }} /></label>
       <label>{copy.stunAddress}<input disabled={!enabled || busy || active} value={relay.stun} placeholder="stun.example.net:3478" maxLength={260}
-        onChange={event => setRelay(value => ({ ...value, stun: event.currentTarget.value }))} /></label>
+        onChange={event => { const stun = event.currentTarget.value; setRelay(value => ({ ...value, stun })); }} /></label>
       <button disabled={!enabled || busy || active || !isRelay(settings)} onClick={() => { void perform({ action: 'configure', relay: settings }); }}>{copy.relaySave}</button>
       <button disabled={!enabled || busy || active || !state?.relay} onClick={() => { void perform({ action: 'configure', relay: null }); }}>{copy.relayClear}</button>
     </details>

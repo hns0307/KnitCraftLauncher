@@ -16,12 +16,17 @@ import type { RecordEnvelope } from '../storage/records.js';
 import { UUID_PATTERN } from '../../shared/contracts/handshake.js';
 import type { JavaRuntimeService } from '../java/runtime.js';
 
+import { DEFAULT_SETTINGS } from '../storage/settings.js';
+import { hasCode } from '../storage/files.js';
+import { maximumGameMemory } from './settings.js';
+import type { MemoryLimit } from '../../shared/contracts/instances.js';
+
 export interface PreparedOnlineIdentity { identity: LaunchIdentity; verify(): Promise<boolean> }
 export type LaunchIdentityResolver = (accountId: string, signal: AbortSignal) => Promise<PreparedOnlineIdentity | undefined>;
 
 export interface LaunchRequest { instanceId: string; accountId: string; expectedRevision: number }
-interface Job { task: StoredTask; controller: AbortController; changes: Promise<void>; done: Promise<void>; commitUncertain?: boolean }
-export interface GameTaskView { task: StoredTask; session: SavedSession }
+interface Job { task: StoredTask; controller: AbortController; changes: Promise<void>; done: Promise<void>; commitUncertain?: boolean; memoryLimit?: MemoryLimit }
+export interface GameTaskView { task: StoredTask; session: SavedSession | undefined }
 export class LaunchServiceError extends Error { constructor(readonly code: LaunchFailure | 'CANCEL_TOO_LATE' | 'INVALID_TASK_STATE') { super(code); this.name = 'LaunchServiceError'; } }
 const failure = (error: unknown): LaunchFailure => {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
@@ -73,6 +78,32 @@ export class LaunchService {
     });
     this.indexTail = operation.then(() => {}, () => {}); return operation;
   }
+  private async makeRoom(): Promise<void> {
+    const operation = this.indexTail.then(async () => {
+      if (this.records().length < 1000) return;
+      const protectedSessions = this.records().filter(item => [item.taskId, ...item.stopTaskIds].some(id => this.jobs.has(id)));
+      try { this.registry = await this.storage.archiveSession(protectedSessions.map(item => item.taskId), this.registry!.revision); }
+      catch (error) {
+        if (hasCode(error, 'STORE_BUSY')) throw new GameProcessError('NEEDS_RECOVERY');
+        // A lost archive acknowledgement can leave the durable index one revision ahead.
+        const observed = await this.storage.readGameSessions();
+        if (!observed || observed.revision < this.registry!.revision) throw new GameProcessError('NEEDS_RECOVERY');
+        this.registry = observed;
+        if (observed.data.items.length >= 1000) throw error;
+      }
+    });
+    this.indexTail = operation.catch(() => {});
+    return operation;
+  }
+  private async cancelUnregistered(task: StoredTask): Promise<void> {
+    // Read the journal on the same queue as writes in case the registration acknowledgement was lost.
+    const reload = this.indexTail.then(async () => { this.registry = await this.storage.readGameSessions(); });
+    this.indexTail = reload.catch(() => {});
+    const cancelling = await this.storage.update(task.ownerId, task.taskId, task.execution.revision, controlTask(task.execution, 'cancel').execution);
+    const cancelled = applyWorkerEvent(cancelling.execution, { kind: 'cleaned', attempt: cancelling.execution.attempt, sequence: cancelling.execution.lastSequence + 1 });
+    await this.storage.update(task.ownerId, task.taskId, cancelling.execution.revision, cancelled.execution);
+    await reload;
+  }
   private admitted(action: () => Promise<{ taskId: string }>): Promise<{ taskId: string }> {
     const operation = this.admissionTail.then(async () => { if (this.closed) throw new GameProcessError('LAUNCH_FAILED'); return action(); });
     this.admissionTail = operation.then(() => {}, () => {}); return operation;
@@ -82,15 +113,34 @@ export class LaunchService {
     if (![requestId, input.instanceId, input.accountId].every(id => UUID_PATTERN.test(id)) || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) return Promise.reject(new GameProcessError('LAUNCH_FAILED'));
     const canonical = { instanceId: input.instanceId.toLowerCase(), accountId: input.accountId.toLowerCase(), expectedRevision: input.expectedRevision };
     return this.admitted(async () => {
-      const rootId = await this.root(); const task = await this.storage.accept(rootId, requestId.toLowerCase(), 'launch', createHash('sha256').update(JSON.stringify(canonical)).digest('hex'));
+      const rootId = await this.root();
+      const digest = createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+      if (this.records().length >= 1000) {
+        const existing = await this.storage.findAccepted(rootId, requestId.toLowerCase(), 'launch', digest);
+        if (existing && (existing.execution.state !== 'queued' || this.jobs.has(existing.taskId))) return { taskId: existing.taskId };
+        if (!existing || !this.records().some(item => item.taskId === existing.taskId)) await this.makeRoom();
+      }
+      const task = await this.storage.accept(rootId, requestId.toLowerCase(), 'launch', digest);
       if (task.execution.state !== 'queued' || this.jobs.has(task.taskId)) return { taskId: task.taskId };
-      await this.save(task.taskId, current => current ?? { rootId, taskId: task.taskId, spawned: false, stopTaskIds: [], snapshot: {
-        sessionId: task.taskId, instanceId: canonical.instanceId, state: 'unknown', revision: 1, startedAt: new Date().toISOString() } });
+      try {
+        await this.save(task.taskId, current => current ?? { rootId, taskId: task.taskId, spawned: false, stopTaskIds: [], snapshot: {
+          sessionId: task.taskId, instanceId: canonical.instanceId, state: 'unknown', revision: 1, startedAt: new Date().toISOString() } });
+      } catch {
+        // A JSON acknowledgement may be lost. No process has been started for this acceptance.
+        await this.cancelUnregistered(task);
+        return { taskId: task.taskId };
+      }
       this.start(task, async job => {
         const accountData = await this.profiles.list(); const account = accountData.accounts.find(item => item.accountId === canonical.accountId);
         const rootSnapshot = await this.storage.readInstallation();
         if (!account && !this.resolveOnline) throw new LaunchServiceError('AUTH_REQUIRED');
-        if (2048 * 1024 ** 2 > this.physicalMemory() * 0.75) throw new LaunchPlanError('MEMORY_OUT_OF_RANGE');
+        const settingsSnapshot = await this.storage.readSettings();
+        const memoryMiB = settingsSnapshot?.data.memoryMiB ?? DEFAULT_SETTINGS.memoryMiB;
+        const maximumMiB = maximumGameMemory(this.physicalMemory() / 1024 ** 2);
+        if (memoryMiB > maximumMiB) {
+          job.memoryLimit = { requestedMiB: memoryMiB, maximumMiB };
+          throw new LaunchServiceError('MEMORY_OUT_OF_RANGE');
+        }
         const record = await this.storage.readInstance(canonical.instanceId);
         if (!record || record.data.summary.rootId !== rootId || record.data.phase !== 'ready') throw new GameProcessError('LAUNCH_FAILED');
         if (record.revision !== canonical.expectedRevision) throw new LaunchServiceError('REVISION_CONFLICT');
@@ -103,7 +153,6 @@ export class LaunchService {
         const profileSnapshot = await this.profiles.list();
         if (profileSnapshot.selectedJavaId !== java.javaId
           || JSON.stringify(profileSnapshot.accounts.find(item => item.accountId === canonical.accountId)) !== JSON.stringify(account)) throw new LaunchServiceError('REVISION_CONFLICT');
-        const settingsSnapshot = await this.storage.readSettings();
         const baseline = await this.installer.inspectLaunchMods(canonical.instanceId, canonical.expectedRevision, java.version, job.controller.signal);
         const fresh = async (): Promise<void> => {
           const current = await this.storage.readInstance(canonical.instanceId);
@@ -132,7 +181,7 @@ export class LaunchService {
           if (online && !await online.verify()) throw new LaunchServiceError('AUTH_REAUTH');
         };
         const plan = planLaunch({ version: verified.prepared.version, layout: verified.layout, classpath: verified.prepared.plan.classpath,
-          java: { javaId: java.javaId, major: java.major, architecture: 'x64' }, account: identity, assets: { ...verified.prepared.assets, indexId }, memoryMiB: settingsSnapshot?.data.memoryMiB ?? 2048, launcherVersion: '0.5.0' });
+          java: { javaId: java.javaId, major: java.major, architecture: 'x64' }, account: identity, assets: { ...verified.prepared.assets, indexId }, memoryMiB, launcherVersion: '0.5.0' });
         await this.event(job, 'transferred'); this.check(job);
         const session = await this.processes.launch(canonical.instanceId, java.executable, java.major, plan,
           { signal: job.controller.signal, sessionId: task.taskId, initialRevision: 2, expectedVersion: java.version,
@@ -150,14 +199,17 @@ export class LaunchService {
     if (mode !== 'force') return Promise.reject(new GameProcessError('STOP_UNSUPPORTED'));
     return this.admitted(async () => {
       const rootId = await this.root(); const session = this.records().find(item => item.rootId === rootId && item.taskId === sessionId.toLowerCase());
-      if (!session) throw new GameProcessError('SESSION_NOT_FOUND');
-      const task = await this.storage.accept(rootId, requestId.toLowerCase(), 'stop', createHash('sha256').update(JSON.stringify({ sessionId: session.taskId, mode, confirmed })).digest('hex'));
+      const digest = createHash('sha256').update(JSON.stringify({ sessionId: sessionId.toLowerCase(), mode, confirmed })).digest('hex');
+      if (!session || session.stopTaskIds.length >= 16) {
+        const existing = await this.storage.findAccepted(rootId, requestId.toLowerCase(), 'stop', digest);
+        if (existing) return { taskId: existing.taskId };
+        throw new GameProcessError(session ? 'LAUNCH_FAILED' : 'SESSION_NOT_FOUND');
+      }
+      const task = await this.storage.accept(rootId, requestId.toLowerCase(), 'stop', digest);
       if (task.execution.state !== 'queued' || this.jobs.has(task.taskId)) return { taskId: task.taskId };
-      await this.save(session.taskId, current => {
-        if (current!.stopTaskIds.includes(task.taskId)) return current!;
-        if (current!.stopTaskIds.length >= 16) throw new GameProcessError('LAUNCH_FAILED');
-        return { ...current!, stopTaskIds: [...current!.stopTaskIds, task.taskId] };
-      });
+      try { await this.save(session.taskId, current => current!.stopTaskIds.includes(task.taskId) ? current!
+        : { ...current!, stopTaskIds: [...current!.stopTaskIds, task.taskId] }); }
+      catch { await this.cancelUnregistered(task); return { taskId: task.taskId }; }
       this.start(task, async job => {
         await this.event(job, 'transferred'); this.check(job); await this.event(job, 'verified');
         const current = await this.session(rootId, session.taskId);
@@ -176,7 +228,7 @@ export class LaunchService {
         const reason = job.controller.signal.aborted ? 'CANCELLED' : failure(error);
         const errors: unknown[] = [error];
         if (saved) {
-          try { await this.save(saved.taskId, current => ({ ...current!, errors: [...(current!.errors ?? []).filter(item => item.taskId !== task.taskId), { taskId: task.taskId, code: reason }] })); }
+          try { await this.save(saved.taskId, current => ({ ...current!, errors: [...(current!.errors ?? []).filter(item => item.taskId !== task.taskId), { taskId: task.taskId, code: reason, ...(reason === 'MEMORY_OUT_OF_RANGE' && job.memoryLimit ? { memoryLimit: job.memoryLimit } : {}) }] })); }
           catch (saveError) { errors.push(saveError); }
         }
         try {
@@ -228,7 +280,7 @@ export class LaunchService {
   }
   /** Only sessions belonging to the registered root are visible; live process facts override an older persisted snapshot. */
   async session(rootId: string, sessionId: string): Promise<GameSession> {
-    const record = this.records().find(item => item.rootId === rootId && item.taskId === sessionId); if (!record) throw new GameProcessError('SESSION_NOT_FOUND');
+    const record = this.records().find(item => item.rootId === rootId && item.taskId === sessionId) ?? await this.storage.readArchivedSession(rootId, sessionId); if (!record || record.taskId !== sessionId) throw new GameProcessError('SESSION_NOT_FOUND');
     return this.owned.has(sessionId) ? this.processes.get(sessionId) : { ...record.snapshot };
   }
   async sessions(rootId: string): Promise<GameSession[]> {
@@ -253,15 +305,15 @@ export class LaunchService {
   async task(rootId: string, taskId: string): Promise<GameTaskView | undefined> {
     const task = this.jobs.get(taskId)?.task ?? await this.reconcile(rootId, taskId);
     if (!task || task.ownerId !== rootId || !['launch', 'stop'].includes(task.kind)) return undefined;
-    const session = this.records().find(item => item.rootId === rootId && (item.taskId === taskId || item.stopTaskIds.includes(taskId)));
-    if (!session) throw new GameProcessError('NEEDS_RECOVERY'); return { task, session };
+    const session = this.records().find(item => item.rootId === rootId && (item.taskId === taskId || item.stopTaskIds.includes(taskId)))
+      ?? await this.storage.readArchivedSession(rootId, taskId);
+    if (!session && task.execution.state !== 'cancelled') throw new GameProcessError('NEEDS_RECOVERY');
+    return { task, session };
   }
   async tasks(rootId: string): Promise<GameTaskView[]> {
     const ids = this.records().filter(item => item.rootId === rootId).flatMap(item => [item.taskId, ...item.stopTaskIds]);
     const tasks: GameTaskView[] = []; for (const id of ids) { const task = await this.task(rootId, id); if (task) tasks.push(task); } return tasks;
   }
-  /** Tests registry membership without querying install task rows or exposing another owner's sessions. */
-  hasTask(rootId: string, taskId: string): boolean { return this.records().some(item => item.rootId === rootId && (item.taskId === taskId || item.stopTaskIds.includes(taskId))); }
   /** Main-process lifecycle callback; no renderer function crosses this boundary. */
   onIdle(listener: () => void): void { this.idleListener = listener; }
   /** Persist cancellation before interrupting pre-spawn verification. A committed/started process needs an explicit stop. */

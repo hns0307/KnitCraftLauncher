@@ -69,7 +69,7 @@ export function App() {
   const recoveryTasks = state.tasks.filter(task => task.state === 'needsRecovery').length;
   return <div className={`app-shell ${appearance.sidebarCollapsed ? 'sidebar-collapsed' : ''} density-${appearance.density}`}>
     <header className="topbar"><div className="brand-lockup"><button className="sidebar-toggle secondary" aria-expanded={!appearance.sidebarCollapsed} aria-label={appearance.sidebarCollapsed ? MESSAGES.uiExpandSidebar : MESSAGES.uiCollapseSidebar} disabled={!desktop.loaded || desktop.busy} onClick={() => { void desktop.saveAppearance({ ...desktop.snapshot.appearance, sidebarCollapsed: !appearance.sidebarCollapsed }, true); }}>☰</button>{appearance.icon ? <img className="brand-custom-icon" src={appearance.icon} alt="" /> : <span className="brand-symbol">O<span /></span>}<strong>OUCL</strong><span className="brand-caption">{MESSAGES.uiBrandCaption}</span></div>
-      <nav className="top-nav" aria-label={MESSAGES.uiNavigation}>{NAV.map(n => <button key={n.id} aria-current={state.page === n.id ? 'page' : undefined} onClick={() => { state.setPage(n.id); }}>{MESSAGES[n.label]}</button>)}</nav>
+      <nav className="top-nav" aria-label={MESSAGES.uiNavigation}>{NAV.map(n => <button key={n.id} data-page={n.id} aria-current={state.page === n.id ? 'page' : undefined} onClick={() => { state.setPage(n.id); }}>{MESSAGES[n.label]}</button>)}</nav>
       <span className="status" role="status" data-status={status}><i />{MESSAGES[status]}</span></header>
     <div className="workspace"><aside className="sidebar"><div className="sidebar-heading"><span>{MESSAGES.uiGames}</span><span className="count">{has('instances.v1') ? state.instances.length : '—'}</span></div>
       <div className="sidebar-list">{!has('instances.v1') ? <p className="sidebar-empty">{status === 'connecting' ? MESSAGES.connecting : MESSAGES.rootsUnavailable}</p> : state.instances.length === 0 ? <p className="sidebar-empty">{MESSAGES.uiNoGames}</p> : state.instances.map((item, index) => <button className="instance-item" aria-pressed={state.instanceId === item.instanceId} title={item.displayName} key={item.instanceId} data-instance-id={item.instanceId} onClick={() => { state.selectInstance(item.instanceId); state.setPage('home'); }}>
@@ -83,8 +83,8 @@ export function App() {
       {state.rootId && (activeTasks > 0 || recoveryTasks > 0 || !state.tasksComplete) && <button className="task-pill" onClick={() => { state.setPage('downloads'); }}>{MESSAGES.taskLoadedActive} {activeTasks} · {MESSAGES.taskRecoveryCount} {recoveryTasks}{!state.tasksComplete && <> · {MESSAGES.taskListPartial}</>}</button>}</div>
       {status === 'disconnected' && <p className="error-banner" role="alert">{MESSAGES.unavailable}</p>}
       <div hidden={state.page !== 'home'}><FirstRunGuide settings={state.settings} rootId={state.rootId} accounts={state.accounts} accountId={state.accountId}
-        enabled={has('settings.v1') && has('accounts.v1')} error={state.error} onOpenSettings={() => { state.setPage('settings'); }} onOpenAccounts={() => { accountsFocus.current?.focus(); }}
-        onRetry={async () => { useLauncher.setState({ error: undefined }); await Promise.all([state.refreshProfiles(), state.refreshSettings()]); await state.refreshGame(); }} />
+        enabled={has('settings.v1') && has('accounts.v1')} error={state.error ?? state.rootError ?? state.profileError} onOpenSettings={() => { state.setPage('settings'); }} onOpenAccounts={() => { accountsFocus.current?.focus(); }}
+        onRetry={async () => { useLauncher.setState({ error: undefined }); await Promise.all([state.refreshRoots(), state.refreshProfiles(), state.refreshSettings()]); await state.refreshGame(); }} />
         <div className={`home-layout layout-${appearance.layout}`}><section className="home-main"><div className="adventure-card" style={{ order: appearance.homeOrder.indexOf('banner') }} hidden={appearance.homeHidden.includes('banner')}><div className="adventure-content"><span className="tag light">MINECRAFT JAVA EDITION</span><h2>{MESSAGES.uiAdventureTitle}</h2><p>{MESSAGES.uiAdventureSubtitle}</p></div><div className="landscape" aria-hidden="true"><i /><i /><i /><i /><span /></div></div>
         <section className="panel selected-instance" style={{ order: appearance.homeOrder.indexOf('game') }}><div className="section-heading"><h2>{MESSAGES.uiSelectedGame}</h2><span className="tag">{instance ? loaderName(instance.instanceId) : MESSAGES.uiVanilla}</span></div>
           {instance ? <><h3>{instance.displayName}</h3><div className="instance-facts"><span><small>{MESSAGES.uiGameVersion}</small><strong>{instance.mcVersionId}</strong></span></div>
@@ -94,13 +94,13 @@ export function App() {
         </section><button className="announcement-shortcut panel" style={{ order: appearance.homeOrder.indexOf('community') }} hidden={appearance.homeHidden.includes('community')} onClick={() => { state.setPage('announcements'); }}><span className="notice-icon">◇</span><span><strong>{MESSAGES.uiForum}</strong><small>{MESSAGES.uiForumLocal}</small></span><span>↗</span></button>
       </section><aside className="panel character-card"><div className="character-top"><span className="eyebrow">PLAYER PROFILE</span><span className="tag">{account?.kind === 'microsoft' ? MESSAGES.uiMicrosoft : account?.kind === 'yggdrasil' ? MESSAGES.uiYggdrasil : MESSAGES.uiOffline}</span></div><div className="avatar-stage"><Avatar /><div className="avatar-grid" /></div>
         <div className="player-name"><h2>{account?.displayName ?? MESSAGES.uiGuest}</h2><span>{account?.gameName ?? MESSAGES.uiChooseProfile}</span></div><div ref={accountsFocus} tabIndex={-1} className="accounts-focus"><AccountsPanel enabled={has('accounts.v1')} onManage={() => { openCenter('accounts'); }} /></div>
-        {instance?.state === 'ready' ? <LaunchControls key={`${state.rootId}:${instance.instanceId}`} instance={instance} accountId={state.accountId} current={overviewSession(instance.instanceId, sessions)} /> : <button className="primary" disabled>{MESSAGES.launchGame}</button>}
+        {instance?.state === 'ready' ? <LaunchControls key={`${state.rootId}:${instance.instanceId}`} instance={instance} accountId={account?.ready ? account.accountId : undefined} current={overviewSession(instance.instanceId, sessions)} /> : <button className="primary" disabled>{MESSAGES.launchGame}</button>}
       </aside></div>{instance && <ModPanel key={`${state.rootId}:${instance.instanceId}`} instance={instance} enabled={has('mods.v1')} targetsEnabled={has('task-targets.v1')}
         rootId={state.rootId} maintenanceEnabled={has('mods-maintenance-preview.v1')} />}</div>
       <div hidden={state.page !== 'downloads'}><div className="tabs download-tabs">{(['minecraft', 'mod', 'resourcepack', 'shader', 'library'] as const).map(id => <button key={id} aria-pressed={downloadTab === id} onClick={() => { setDownloadTab(id); }}>{id === 'minecraft' ? 'Minecraft' : id === 'mod' ? MESSAGES.uiMods : id === 'resourcepack' ? MESSAGES.uiResourcepacks : id === 'shader' ? MESSAGES.uiShaders : MESSAGES.uiLibrary}</button>)}</div>
         <div hidden={downloadTab !== 'minecraft'}><div className="download-note"><span className="source-badge">Mojang</span><p>{MESSAGES.uiVanillaDownloadHint}</p></div><div className="install-layout"><VersionCatalog enabled={has('catalog.v1')} selected={versionId} onSelect={setVersionId} /><InstallPanel enabled={has('instances.v1')} loadersEnabled={has('loaders.v1')} rootId={state.rootId} versionId={versionId} /></div><FixedPackPreview enabled={has('packs.fixed-preview.v1')} /></div>
         <div hidden={downloadTab === 'minecraft'}><ResourceBrowser enabled={has('resources.v1') && state.page === 'downloads' && downloadTab !== 'minecraft'}
-          modPlansEnabled={has('mods.v1')} {...(instance && state.instanceLoaders[instance.instanceId]?.kind !== 'vanilla' ? { instance } : {})}
+          {...(instance ? { addonInstance: instance } : {})} modPlansEnabled={has('mods.v1')} {...(instance && state.instanceLoaders[instance.instanceId]?.kind !== 'vanilla' ? { instance } : {})}
           kind={downloadTab === 'resourcepack' ? 'resourcepack' : downloadTab === 'shader' ? 'shader' : 'mod'} libraryOnly={downloadTab === 'library'} /></div>
         {state.page === 'downloads' && <TaskCenter key={state.rootId ?? 'no-root'} distributionExecutionEnabled={has('distribution.execute.v1')} />}
       </div>
@@ -113,8 +113,6 @@ export function App() {
           executionEnabled={has('distribution.execute.v1')} rootId={state.rootId}
           instanceId={instance?.state === 'ready' ? instance.instanceId : undefined}
           onTasks={() => { state.setPage('downloads'); void state.refreshGame(); }} />}
-        {toolPage === 'accounts' && <OnlineAccountsPanel enabled={has('accounts.online.v1')}
-          onOpenSkin={() => { setToolPage('skin'); }} onUseAccount={() => { state.setPage('home'); }} />}
         {toolPage === 'skin' && (has('skin.v1') && window.oucl ? <SkinCenter bridge={window.oucl}
           {...(skinDraft ? { draftPng: skinDraft } : {})} onAccountsChanged={state.refreshProfiles} />
           : <p className="panel muted">{MESSAGES.unavailable}</p>)}
@@ -123,6 +121,10 @@ export function App() {
         {toolPage === 'multiplayer' && <MultiplayerCenter enabled={has('multiplayer.v1')}
           instanceNames={Object.fromEntries(state.instances.map(item => [item.instanceId, item.displayName]))} />}
       </>}
+      <div hidden={state.page !== 'tools' || toolPage !== 'accounts'}>
+        <OnlineAccountsPanel enabled={state.page === 'tools' && toolPage === 'accounts' && has('accounts.online.v1')}
+          onOpenSkin={() => { setToolPage('skin'); }} onUseAccount={() => { state.setPage('home'); }} />
+      </div>
       <div hidden={state.page !== 'announcements'}><ForumPage /></div><div hidden={state.page !== 'settings'}><SettingsPage enabled={has('settings.v1')} rootsEnabled={has('roots.v1')} downloadsEnabled={has('downloads.v1')} /></div>
       <footer className="page-footer"><span>OUCL</span><span>{MESSAGES.uiFooter}</span><span>0.5.0</span></footer>
     </main></div>

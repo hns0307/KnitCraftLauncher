@@ -7,7 +7,7 @@ import type { HashPool } from '../workers/hash-pool.js';
 import { guardDirectory, hasCode } from '../storage/files.js';
 
 export interface FileViewReceipt { relativePath: string; objectDigest: string; size: number; mode: 'symlink' | 'copy' }
-export type ViewCode = 'INVALID_VIEW' | 'VIEW_CONFLICT' | 'NEEDS_RECOVERY' | 'VIEW_IO' | 'CANCELLED';
+export type ViewCode = 'INVALID_VIEW' | 'VIEW_CONFLICT' | 'NEEDS_RECOVERY' | 'VIEW_IO' | 'DISK_FULL' | 'DISK_PERMISSION' | 'CANCELLED';
 /** Fixed view failure; existing conflicting entries and shared objects are never overwritten or removed. */
 export class FileViewError extends Error {
   readonly category: 'validation' | 'disk' | 'cancelled' | 'biz';
@@ -89,6 +89,7 @@ export class FileViewService {
     } catch (error) {
       if (error instanceof FileViewError) throw error;
       throw new FileViewError(hasCode(error, 'CANCELLED') ? 'CANCELLED' : hasCode(error, 'UNSAFE_PATH') || hasCode(error, 'NEEDS_RECOVERY') || hasCode(error, 'HASH_MISMATCH') ? 'NEEDS_RECOVERY'
+        : hasCode(error, 'ENOSPC') ? 'DISK_FULL' : hasCode(error, 'EACCES') || hasCode(error, 'EPERM') ? 'DISK_PERMISSION'
         : hasCode(error, 'EEXIST') ? 'VIEW_CONFLICT' : 'VIEW_IO');
     }
   }

@@ -1,23 +1,33 @@
+import path from 'node:path';
+import { lstat } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { applyWorkerEvent, controlTask } from '../../core/task/machine.js';
 import type { WorkerEvent } from '../../core/task/machine.js';
 import { instanceFailure, InstanceContractError } from '../../shared/contracts/instances.js';
 import type { InstanceData, TaskSnapshot } from '../../shared/contracts/instances.js';
 import { ResourceContractError } from '../../shared/contracts/resources.js';
-import type { LibraryItem, ResourcePayloads, ResourceCode } from '../../shared/contracts/resources.js';
+import type { ResourceData, ResourcePayloads, ResourceCode } from '../../shared/contracts/resources.js';
 import type { ResourceRecord } from '../storage/resources.js';
 import type { StoredTask } from '../storage/tasks.js';
 import type { StorageClient } from '../workers/storage-client.js';
 import type { InstallerService } from '../install/installer.js';
 import type { AdditionalTasks } from '../../ipc/installer-adapter.js';
 import { ModrinthClient } from './modrinth.js';
-import { hasCode } from '../storage/files.js';
+import { guardDirectory, hasCode } from '../storage/files.js';
 
 interface Job { task: StoredTask; controller: AbortController; done: Promise<void>; tail: Promise<void>; lastProgress: number }
 const terminal = (state: string): boolean => ['completed', 'failed', 'cancelled', 'needsRecovery'].includes(state);
+function resourceDownloadFailure(error: unknown): ResourceCode {
+  if (hasCode(error, 'ENOSPC') || hasCode(error, 'DISK_FULL')) return 'DISK_FULL';
+  if (['DISK_PERMISSION', 'EACCES', 'EPERM'].some(code => hasCode(error, code))) return 'DISK_PERMISSION';
+  if (['VIEW_CONFLICT', 'NEEDS_RECOVERY'].some(code => hasCode(error, code))) return 'NEEDS_RECOVERY';
+  for (const code of ['HASH_MISMATCH', 'TIMEOUT', 'RETRY_LATER', 'NETWORK_FAILED'] as const) if (hasCode(error, code)) return code;
+  return hasCode(error, 'BAD_RESPONSE') ? 'NETWORK_FAILED' : 'UNAVAILABLE';
+}
 /** Resource tasks use existing SQLite acceptance, object trust, transport and JSON commit recovery. */
 export class ResourceService implements AdditionalTasks {
   private readonly jobs = new Map<string, Job>();
+  private readonly interrupted = new Set<string>();
   private admissions: Promise<void> = Promise.resolve();
   private indexTail: Promise<void> = Promise.resolve();
   private closed = false;
@@ -38,6 +48,7 @@ export class ResourceService implements AdditionalTasks {
     const registration = await this.storage.readInstallation(); if (!registration) return;
     for (const item of await this.records(registration.data.rootId)) {
       const task = await this.storage.get(registration.data.rootId, item.taskId); if (!task || task.kind !== 'download') throw new ResourceContractError('NEEDS_RECOVERY');
+      if (!item.downloaded && (task.execution.state === 'needsRecovery' || !terminal(task.execution.state))) this.interrupted.add(item.taskId);
       if (terminal(task.execution.state)) continue;
       if (item.downloaded && task.execution.state === 'committing') {
         const next = applyWorkerEvent(task.execution, { kind: 'committed', attempt: task.execution.attempt, sequence: task.execution.lastSequence + 1 }).execution;
@@ -49,23 +60,48 @@ export class ResourceService implements AdditionalTasks {
     }
   }
   /** Public library has no paths, URLs, identity UUIDs or private object metadata. */
-  async library(): Promise<{ items: LibraryItem[] }> {
-    const items = await this.records(await this.root());
-    return { items: items.map(item => ({ fileId: item.fileId, taskId: item.taskId, projectId: item.projectId, versionId: item.versionId, kind: item.kind,
-      title: item.title, versionName: item.versionName, filename: item.filename, size: item.size, downloaded: item.downloaded, ...(item.errorCode ? { errorCode: item.errorCode } : {}) })) };
+  async library(): Promise<ResourceData['resources:library']> {
+    const root = await this.storage.readInstallation(); if (!root) throw new ResourceContractError('ROOT_UNAVAILABLE');
+    const items = await this.records(root.data.rootId);
+    const result: ResourceData['resources:library']['items'] = [];
+    const key = (item: ResourceRecord) => `${item.projectId}:${item.versionId}:${item.fileId}`;
+    const published = new Set(items.filter(item => item.downloaded).map(key));
+    for (const item of items) {
+      const { fileId, taskId, projectId, versionId, kind, title, versionName, filename, size, downloaded, errorCode } = item;
+      const entry = { fileId, taskId, projectId, versionId, kind, title, versionName, filename, size, downloaded, ...(errorCode ? { errorCode } : {}) };
+      if (!item.downloaded && this.interrupted.has(item.taskId)) {
+        result.push({ ...entry, retryable: !published.has(key(item)) && await this.unpublished(root.data.dataDirectory, item) });
+      } else result.push(entry);
+    }
+    return { items: result };
+  }
+  private async unpublished(directory: string, item: ResourceRecord): Promise<boolean> {
+    // A lost commit acknowledgement can leave a view (including a symlink) before the JSON receipt.
+    const parent = path.join(directory, 'resource-library', item.kind, item.taskId);
+    try { await guardDirectory(directory); } catch { return false; }
+    try { await guardDirectory(parent); await lstat(path.join(parent, item.filename)); return false; }
+    catch (error) { return hasCode(error, 'ENOENT'); }
   }
   /** Serial admission makes repeated request IDs converge on one durable task. */
   download(requestId: string, input: ResourcePayloads['resources:download']): Promise<{ taskId: string }> {
     const result = this.admissions.then(() => this.admit(requestId, input)); this.admissions = result.then(() => {}, () => {}); return result;
   }
   private async admit(requestId: string, input: ResourcePayloads['resources:download']): Promise<{ taskId: string }> {
-    if (this.closed || this.jobs.size >= 4) throw new ResourceContractError('UNAVAILABLE');
+    if (this.closed) throw new ResourceContractError('UNAVAILABLE');
     const root = await this.root(); const entries = await this.records(root);
+    const digest = createHash('sha256').update(JSON.stringify({ projectId: input.projectId, versionId: input.versionId, fileId: input.fileId })).digest('hex');
+    const accepted = await this.storage.findAccepted(root, requestId.toLowerCase(), 'download', digest);
+    if (accepted && entries.some(item => item.taskId === accepted.taskId)) return { taskId: accepted.taskId };
     const existing = entries.find(item => item.projectId === input.projectId && item.versionId === input.versionId && item.spec.expected.digest === input.fileId && (item.downloaded || this.jobs.has(item.taskId)));
     if (existing) return { taskId: existing.taskId };
-    if (entries.length >= 512) throw new ResourceContractError('UNAVAILABLE');
+    const interrupted = entries.filter(item => this.interrupted.has(item.taskId) && item.projectId === input.projectId
+      && item.versionId === input.versionId && item.fileId === input.fileId);
+    if (interrupted.length) {
+      const registration = await this.storage.readInstallation();
+      for (const item of interrupted) if (registration?.data.rootId !== root || !await this.unpublished(registration.data.dataDirectory, item)) throw new ResourceContractError('NEEDS_RECOVERY');
+    }
+    if (entries.length >= 512 || this.jobs.size >= 4) throw new ResourceContractError('UNAVAILABLE');
     const selected = await this.client.select(input);
-    const digest = createHash('sha256').update(JSON.stringify({ projectId: input.projectId, versionId: input.versionId, fileId: input.fileId })).digest('hex');
     const task = await this.storage.accept(root, requestId.toLowerCase(), 'download', digest);
     if (entries.some(item => item.taskId === task.taskId)) return { taskId: task.taskId };
     const record: ResourceRecord = { fileId: input.fileId, taskId: task.taskId, projectId: input.projectId, versionId: input.versionId, kind: selected.kind,
@@ -105,12 +141,12 @@ export class ResourceService implements AdditionalTasks {
       const known = ['INVALID_TRANSFER', 'NETWORK_FAILED', 'BAD_RESPONSE', 'TIMEOUT', 'CANCELLED', 'DISK_FULL', 'DISK_PERMISSION', 'TRANSFER_IO', 'RETRY_LATER', 'TRANSFER_BUSY', 'HASH_MISMATCH', 'NEEDS_RECOVERY', 'INVALID_CONSUMER', 'QUEUE_FULL', 'WORKER_FAILED'];
       const detail = known.find(code => hasCode(error, code)) ?? 'UNAVAILABLE';
       console.warn(JSON.stringify({ level: 'warn', event: 'resource-download-failed', code: detail }));
-      const failure: ResourceCode = hasCode(error, 'HASH_MISMATCH') ? 'HASH_MISMATCH' : hasCode(error, 'NEEDS_RECOVERY') ? 'NEEDS_RECOVERY'
-        : hasCode(error, 'TIMEOUT') ? 'TIMEOUT' : hasCode(error, 'RETRY_LATER') ? 'RETRY_LATER' : 'NETWORK_FAILED';
+      const failure = resourceDownloadFailure(error);
       const persisted = (await this.records(root)).find(item => item.taskId === record.taskId);
       if (!job.controller.signal.aborted && !persisted?.downloaded) await this.save(root, { ...record, errorCode: failure });
       const state = job.task.execution.state;
       if (state === 'committing') {
+        this.interrupted.add(record.taskId);
         job.task = await this.storage.update(root, job.task.taskId, job.task.execution.revision, controlTask(job.task.execution, 'interrupted').execution);
       } else if (job.controller.signal.aborted && !hasCode(error, 'HASH_MISMATCH')) {
         if (state !== 'cancelling') job.task = await this.storage.update(root, job.task.taskId, job.task.execution.revision, controlTask(job.task.execution, 'cancel').execution);

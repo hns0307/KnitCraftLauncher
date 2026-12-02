@@ -17,13 +17,17 @@ export async function configureDownloads(storage: Pick<StorageClient, 'readSetti
   catch (error) { if (error instanceof WorkerError && error.code === 'REVISION_CONFLICT') throw new ProfileContractError('REVISION_CONFLICT'); throw error; }
 }
 
+export function maximumGameMemory(capacityMiB = totalmem() / 1024 ** 2): number {
+  return Math.min(65536, Math.floor(capacityMiB * 0.75));
+}
+
 /** Validates capacity before CAS commit; no running process or existing game directory is changed. */
 export async function updateSettings(storage: Pick<StorageClient, 'readSettings' | 'writeSettings'>, expectedRevision: number,
-  patch: Partial<LaunchSettings>, capacityMiB = Math.floor(totalmem() / 1024 ** 2)): Promise<{ revision: number; data: LaunchSettings }> {
+  patch: Partial<LaunchSettings>, capacityMiB = totalmem() / 1024 ** 2): Promise<{ revision: number; data: LaunchSettings }> {
   const current = await storage.readSettings();
   if ((current?.revision ?? 0) !== expectedRevision) throw new ProfileContractError('REVISION_CONFLICT');
   const data = parseSettings({ ...(current?.data ?? DEFAULT_SETTINGS), ...patch });
-  if (data.memoryMiB > Math.min(65536, capacityMiB)) throw new ProfileContractError('MEMORY_OUT_OF_RANGE');
+  if (data.memoryMiB > maximumGameMemory(capacityMiB)) throw new ProfileContractError('MEMORY_OUT_OF_RANGE');
   try { return await storage.writeSettings(expectedRevision, data); }
   catch (error) { if (error instanceof WorkerError && error.code === 'REVISION_CONFLICT') throw new ProfileContractError('REVISION_CONFLICT'); throw error; }
 }

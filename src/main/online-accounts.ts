@@ -70,11 +70,7 @@ export function registerOnlineAccounts(trusted: (event: IpcMainInvokeEvent) => b
         else if (action.kind === 'cancelMicrosoft') service.cancelSignIn();
         else if (action.kind === 'refreshMicrosoft' && 'accountId' in action) await service.updateAccount(action.accountId);
         else if (action.kind === 'removeMicrosoft' && 'accountId' in action) await service.signOut(action.accountId);
-        const microsoft = await service.list().catch(error => {
-          if (action.kind !== 'list') throw error;
-          return [];
-        });
-        const items = await skinAccounts().catch(() => []);
+        const [microsoft, items] = await Promise.all([service.list(), skinAccounts()]);
         data = { kind: 'accounts', microsoftConfigured: service.configured,
           items: [...microsoft.map((item): OnlineAccountSummary => ({ ...item, kind: 'microsoft', displayName: item.gameName || 'Microsoft' })), ...items] };
       }

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { MESSAGES } from '../shared/locales/messages.js';
+import { memoryLimitDetail, MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
 import type { SessionSnapshot } from '../shared/contracts/game.js';
-import type { InstanceSummary, TaskSnapshot } from '../shared/contracts/instances.js';
+import type { InstanceSummary, MemoryLimit, TaskSnapshot } from '../shared/contracts/instances.js';
 
 /** Queries current owned sessions at a bounded cadence; it never treats a task's acceptance as a running game. */
 export function useGameSessions(enabled: boolean, rootId: string | undefined): SessionSnapshot[] {
@@ -22,6 +22,7 @@ export function useGameSessions(enabled: boolean, rootId: string | undefined): S
 /** Uses existing task subscriptions for preparation, then real session facts for running/exit and explicit stop confirmation. */
 export function LaunchControls({ instance, accountId, current }: { instance: InstanceSummary; accountId: string | undefined; current: SessionSnapshot | undefined }) {
   const [pending, setPending] = useState(false); const [taskId, setTaskId] = useState<string>(); const [error, setError] = useState<MessageKey>();
+  const [memoryLimit, setMemoryLimit] = useState<MemoryLimit>();
   const [recoveryBlocked, setRecoveryBlocked] = useState(false);
   const [local, setLocal] = useState<SessionSnapshot>(); const [confirmed, setConfirmed] = useState(false);
   const launchId = useRef<string | undefined>(undefined); const stopId = useRef<string | undefined>(undefined);
@@ -33,7 +34,7 @@ export function LaunchControls({ instance, accountId, current }: { instance: Ins
     let timer: ReturnType<typeof setInterval> | undefined; let querying = false; const bridge = window.oucl;
     const receive = (snapshot: TaskSnapshot): void => {
       if (!active || done || !['completed', 'failed', 'cancelled', 'needsRecovery'].includes(snapshot.state)) return;
-      done = true; dispose?.(); clearInterval(timer);
+      done = true; setMemoryLimit(snapshot.error?.memoryLimit); dispose?.(); clearInterval(timer);
       if (snapshot.state === 'needsRecovery') { setRecoveryBlocked(true); setError('stageRecovery'); }
       void (async () => {
         const result = await bridge.getTask(taskId);
@@ -66,6 +67,6 @@ export function LaunchControls({ instance, accountId, current }: { instance: Ins
     {pending && (!session || session.state === 'exited') && <p className="storage-note" role="status">{MESSAGES.javaAutoPreparing}</p>}
     {session && !(session.state === 'exited' && (pending || error)) && <p role="status">{session.state === 'running' ? MESSAGES.gameRunning : session.state === 'stopping' ? MESSAGES.gameStopping : session.state === 'unknown' ? MESSAGES.gameUnknown : `${MESSAGES.gameExited}${session.exitCode === undefined ? '' : ` · ${MESSAGES.exitCode} ${session.exitCode}`}`}</p>}
     {session?.state === 'running' && <><p className="storage-note">{MESSAGES.gameKeepAlive}</p><label className="force-confirm"><input type="checkbox" checked={confirmed} onChange={event => { setConfirmed(event.target.checked); }} />{MESSAGES.confirmForceStop}</label><button disabled={!confirmed || pending} onClick={() => { void stop(); }}>{MESSAGES.forceStop}</button></>}
-    {error && <p className="form-error" role="alert">{MESSAGES[error]}</p>}
+    {error && <p className="form-error" role="alert">{MESSAGES[error]} {error === 'memoryInvalid' && memoryLimit && memoryLimitDetail(memoryLimit.requestedMiB, memoryLimit.maximumMiB)}</p>}
   </div>;
 }

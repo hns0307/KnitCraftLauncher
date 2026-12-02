@@ -21,11 +21,12 @@ function view(value: GameTaskView): InstanceData['tasks:get'] {
     stage: ['completed', 'cancelled', 'needsRecovery', 'committing', 'queued'].includes(state) ? state as TaskSnapshot['stage'] : state === 'failed' || state === 'failing' ? 'failed' : 'preparing',
     revision: task.execution.revision, bytesDone: 0 };
   if (['failed', 'failing', 'needsRecovery'].includes(state)) {
-    const reason = session.errors?.find(item => item.taskId === task.taskId)?.code;
+    const detail = session?.errors?.find(item => item.taskId === task.taskId);
+    const reason = detail?.code;
     const code: InstanceCode = state === 'needsRecovery' ? 'NEEDS_RECOVERY' : reason === 'CANCELLED' ? 'LAUNCH_FAILED' : reason ?? 'LAUNCH_FAILED';
-    const error = instanceFailure(randomUUID(), code, randomUUID()); if (!error.ok) snapshot.error = error.error;
+    const error = instanceFailure(randomUUID(), code, randomUUID()); if (!error.ok) snapshot.error = { ...error.error, ...(code === 'MEMORY_OUT_OF_RANGE' && detail?.memoryLimit ? { memoryLimit: detail.memoryLimit } : {}) };
   }
-  return { snapshot, ...(state === 'completed' ? { result: task.kind === 'launch' ? { sessionId: session.taskId }
+  return { snapshot, ...(state === 'completed' && session ? { result: task.kind === 'launch' ? { sessionId: session.taskId }
     : { sessionId: session.taskId, stopped: true as const, ...(session.snapshot.exitCode === undefined ? {} : { exitCode: session.snapshot.exitCode }) } } : {}) };
 }
 interface Cursor { sender: number; root: string; offset: number; items: SessionSnapshot[]; expires: number }
@@ -34,7 +35,6 @@ export class GameAdapter implements AdditionalTasks {
   private readonly cursors = new Map<string, Cursor>();
   constructor(private readonly service: LaunchService, private readonly root: () => Promise<string>) {}
   async get(root: string, taskId: string): Promise<InstanceData['tasks:get'] | undefined> {
-    if (!this.service.hasTask(root, taskId)) return undefined;
     try { const value = await this.service.task(root, taskId); return value ? view(value) : undefined; } catch (error) { throw mapped(error); }
   }
   async list(root: string): Promise<TaskSnapshot[]> { try { return (await this.service.tasks(root)).map(item => view(item).snapshot); } catch (error) { throw mapped(error); } }

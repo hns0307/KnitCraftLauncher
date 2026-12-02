@@ -20,7 +20,12 @@ export type InstanceCode = AppError['code'] | 'OUT_OF_SCOPE' | 'ROOT_UNAVAILABLE
   | 'DISK_FULL' | 'PERMISSION_DENIED' | 'TASK_STORE_UNAVAILABLE' | 'TASK_NOT_FOUND' | 'TASK_NOT_OWNED' | 'INVALID_TASK_STATE'
   | 'CANCEL_TOO_LATE' | 'CURSOR_EXPIRED' | 'SUBSCRIPTION_NOT_OWNED' | 'NEEDS_RECOVERY' | 'INSTALL_FAILED'
   | 'LAUNCH_FAILED' | 'JAVA_INCOMPATIBLE' | 'AUTH_REQUIRED' | 'AUTH_REAUTH' | 'AUTH_NO_LICENSE' | 'AUTH_NO_PROFILE' | 'AUTH_PROVIDER_UNAVAILABLE' | 'DEPENDENCY_MISSING' | 'MEMORY_OUT_OF_RANGE' | 'INSTANCE_BUSY' | 'REVISION_CONFLICT' | 'STOP_UNSUPPORTED' | 'CONFIRMATION_REQUIRED' | 'SESSION_NOT_FOUND' | 'SESSION_NOT_OWNED';
-export interface InstanceError extends Omit<AppError, 'code'> { code: InstanceCode }
+export interface MemoryLimit { requestedMiB: number; maximumMiB: number }
+export function isMemoryLimit(value: unknown): value is MemoryLimit {
+  return exactObject(value, ['requestedMiB', 'maximumMiB']) && integer(value.requestedMiB) && value.requestedMiB >= 512
+    && value.requestedMiB <= 65536 && integer(value.maximumMiB) && value.maximumMiB <= 65536;
+}
+export interface InstanceError extends Omit<AppError, 'code'> { code: InstanceCode; memoryLimit?: MemoryLimit }
 export interface Page<T> { items: T[]; nextCursor?: string }
 export interface InstanceSummary {
   instanceId: string; displayName: string; mcVersionId: string; isolation: 'inherit' | 'on' | 'off';
@@ -154,7 +159,8 @@ export function instanceFailure<C extends InstanceChannel = InstanceChannel>(req
 }
 /** Requires the exact code/category/message/retry mapping, without arbitrary details or stacks. */
 export function isInstanceError(value: unknown): value is InstanceError {
-  if (!exactObject(value, ['category', 'code', 'messageKey', 'retryable', 'traceId']) || typeof value.code !== 'string' || !Object.hasOwn(ERRORS, value.code) || !uuid(value.traceId)) return false;
+  if (!optionalKeys(value, ['category', 'code', 'messageKey', 'retryable', 'traceId'], ['memoryLimit'])
+    || Object.hasOwn(value, 'memoryLimit') && (value.code !== 'MEMORY_OUT_OF_RANGE' || !isMemoryLimit(value.memoryLimit)) || typeof value.code !== 'string' || !Object.hasOwn(ERRORS, value.code) || !uuid(value.traceId)) return false;
   const expected = ERRORS[value.code as InstanceCode];
   return value.category === expected.category && value.messageKey === expected.key && value.retryable === expected.retryable;
 }

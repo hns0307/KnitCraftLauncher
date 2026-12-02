@@ -54,6 +54,14 @@ jobs:
         run: pnpm test:electron-sqlite
       - name: Test worker behavior in Electron
         run: pnpm test:workers-runtime
+      - name: Check desktop maintenance flows and the offline app
+        env:
+          OUCL_SMOKE_OFFLINE: '1'
+          OUCL_SMOKE_REPORT_DIRECTORY: ${{ runner.temp }}/oucl-smoke
+        run: |
+          node scripts/renderer-fixture.mjs maintenance
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm smoke
       - name: Build the Windows EXE
         run: pnpm package:exe
 

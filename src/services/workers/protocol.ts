@@ -71,6 +71,8 @@ export type StorageCommand = { kind: 'accept'; ownerId: string; requestId: strin
   | { kind: 'profiles:get' }
   | { kind: 'profiles:set'; expectedRevision: number; data: LaunchProfiles }
   | { kind: 'sessions:get' }
+  | { kind: 'sessions:history'; taskId: string }
+  | { kind: 'sessions:archive'; protectedSessions: string[]; expectedRevision: number }
   | { kind: 'sessions:set'; expectedRevision: number; data: GameSessions }
   | { kind: 'desktop:get' }
   | { kind: 'desktop:set'; expectedRevision: number; data: DesktopState }
@@ -159,6 +161,9 @@ export function parseStorageRequest(value: unknown): StorageRequest {
   else if (command.kind === 'resources:set') { requireMessage(exact(command, ['kind', 'expectedRevision', 'data']) && integer(command.expectedRevision)); parseResourceLibrary(command.data); }
   else if (command.kind === 'desktop:set') { requireMessage(exact(command, ['kind', 'expectedRevision', 'data']) && integer(command.expectedRevision)); parseDesktop(command.data); }
   else if (command.kind === 'settings:set') { requireMessage(exact(command, ['kind', 'expectedRevision', 'data']) && integer(command.expectedRevision)); parseSettings(command.data); }
+  else if (command.kind === 'sessions:history') requireMessage(exact(command, ['kind', 'taskId']) && uuid(command.taskId));
+  else if (command.kind === 'sessions:archive') requireMessage(exact(command, ['kind', 'protectedSessions', 'expectedRevision']) && Array.isArray(command.protectedSessions)
+    && command.protectedSessions.length <= 1000 && command.protectedSessions.every(uuid) && integer(command.expectedRevision));
   else if (command.kind === 'sessions:set') { requireMessage(exact(command, ['kind', 'expectedRevision', 'data']) && integer(command.expectedRevision)); parseGameSessions(command.data); }
   else if (command.kind === 'profiles:set') { requireMessage(exact(command, ['kind', 'expectedRevision', 'data']) && integer(command.expectedRevision)); parseLaunchProfiles(command.data); }
   else if (command.kind === 'instances:set') { requireMessage(exact(command, ['kind', 'expectedRevision', 'data']) && integer(command.expectedRevision)); parseInstanceIndex(command.data); }

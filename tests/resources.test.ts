@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { ModrinthClient } from '../src/services/resources/modrinth.js';
 import { ResourceService } from '../src/services/resources/service.js';
 import { StorageClient } from '../src/services/workers/storage-client.js';
+import { InstallerService, restoreInstallMetadata } from '../src/services/install/installer.js';
+import { InstallMetadataService } from '../src/services/catalog/install-metadata.js';
+import { addLibraryAddon } from '../src/services/resources/instance-addon.js';
+import { instanceGameLayout } from '../src/services/install/instance-files.js';
+import { modReadyInstance } from './fixtures/mod-ready-instance.js';
+import { modZip } from './fixtures/mod-zip.js';
 import { DownloadError } from '../src/services/download/types.js';
 import { isResourcePayload, isResourceResult, ResourceContractError } from '../src/shared/contracts/resources.js';
 import type { ResourceDispatcher, ResourceChannel } from '../src/shared/contracts/resources.js';
@@ -103,4 +109,92 @@ test('resource cancellation waits for transfer cleanup, and interrupted ownershi
   const current = (await storage.readResources())!; await storage.writeResources(current.revision, { rootId: projectRoot, items: [...current.data.items, { ...item, taskId: task.taskId }] });
   const recovered = new ResourceService(storage, { transferResource: async () => { throw new ResourceContractError('UNAVAILABLE'); }, materializeResource: async () => {} }, client());
   await recovered.initialize(); assert.equal((await recovered.get(projectRoot, task.taskId))?.snapshot.state, 'needsRecovery'); await recovered.close();
+}));
+
+test('resource failures persist the distinct disk, network, rate and digest error codes after reopening', async () => fixture(async (storage, _root, metadata) => {
+  const codes = ['DISK_FULL', 'DISK_PERMISSION', 'NETWORK_FAILED', 'RETRY_LATER', 'HASH_MISMATCH'] as const;
+  let index = 0;
+  const effects = { transferResource: async () => { throw new DownloadError(codes[index]!); }, materializeResource: async () => {} };
+  const service = new ResourceService(storage, effects, client());
+  for (const code of codes) {
+    const { taskId } = await service.download(randomUUID(), input);
+    assert.equal(await settled(service, taskId), 'failed');
+    assert.equal((await service.library()).items.find(item => item.taskId === taskId)?.errorCode, code);
+    index++;
+  }
+  await service.close(); await storage.close();
+  const reopened = await StorageClient.open(entry, metadata); const next = new ResourceService(reopened, effects, client());
+  try { await next.initialize(); assert.deepEqual((await next.library()).items.map(item => item.errorCode), codes); }
+  finally { await next.close(); await reopened.close(); }
+}));
+
+test('an interrupted download retries the original file only when the private publication location is empty', async () => fixture(async (storage, root, metadata) => {
+  const selected = await client().select(input);
+  const previous = await storage.accept(projectRoot, randomUUID(), 'download', 'd'.repeat(64));
+  await storage.writeResources(0, { rootId: projectRoot, items: [{ ...input, taskId: previous.taskId, kind: 'mod', title: 'Interrupted',
+    versionName: '1', filename: selected.filename, size: bytes.length, downloaded: false, spec: selected.spec }] });
+  await storage.close();
+  const reopened = await StorageClient.open(entry, metadata); let published = 0;
+  const next = new ResourceService(reopened, { transferResource: async () => ({ digest: 'a'.repeat(64), sourceKey: 'b'.repeat(64), size: bytes.length }),
+    materializeResource: async () => { published++; } }, client());
+  try {
+    await next.initialize(); assert.equal((await next.library()).items[0]?.retryable, true);
+    const parent = path.join(root, 'games', 'resource-library', 'mod', previous.taskId); await mkdir(parent, { recursive: true });
+    const file = path.join(parent, selected.filename); await writeFile(file, bytes);
+    assert.equal((await next.library()).items[0]?.retryable, false);
+    await assert.rejects(next.download(randomUUID(), input), { code: 'NEEDS_RECOVERY' }); assert.equal(published, 0);
+    await unlink(file); const request = randomUUID(); const retry = await next.download(request, input);
+    assert.notEqual(retry.taskId, previous.taskId); assert.equal(await settled(next, retry.taskId), 'completed');
+    assert.deepEqual(await next.download(request, input), retry); assert.deepEqual(await next.download(randomUUID(), input), retry);
+    assert.equal((await next.get(projectRoot, previous.taskId))?.snapshot.state, 'needsRecovery'); assert.equal(published, 1);
+  } finally { await next.close(); await reopened.close(); }
+}));
+
+test('verified library ZIPs reach only the chosen isolated instance and the source remains reusable', async () => fixture(async (storage, root) => {
+  const dataDirectory = path.join(root, 'games'); const instanceId = randomUUID();
+  const instance = modReadyInstance(projectRoot, instanceId);
+  const indexBody = instance.metadata!.assetIndexBody;
+  const indexId = 'sha1-' + createHash('sha1').update(indexBody).digest('hex');
+  instance.objects![indexId] = { digest: createHash('sha256').update(indexBody).digest('hex'), size: Buffer.byteLength(indexBody), sourceKey: 'd'.repeat(64) };
+  instance.receipts!.push({ area: 'assets', path: 'indexes/5.json', artifactId: indexId, mode: 'copy' });
+  await storage.writeInstance(instanceId, 0, instance);
+  const directory = instanceGameLayout(dataDirectory, instance.summary, restoreInstallMetadata(instance)).gameDirectory;
+  await mkdir(directory, { recursive: true });
+  const body = modZip([['pack.mcmeta', '{}'], ['shaders/test.fsh', 'fixture']]);
+  const digest = createHash('sha1').update(body).digest('hex');
+  const unused = async (): Promise<never> => { throw new Error('unexpected catalog request'); };
+  const installer = new InstallerService(storage, entry, new InstallMetadataService({ resolve: unused }, { read: unused }),
+    undefined, undefined, undefined, undefined, async () => new Response(new Uint8Array(body), { headers: { 'content-length': String(body.length) } }));
+  try {
+    for (const kind of ['resourcepack', 'shader'] as const) {
+      const project = kind === 'shader' ? 'shader01' : 'texture1'; const filename = kind + '.zip';
+      const api = client(url => url.pathname.includes('/project/') ? { id: project, project_type: kind, title: kind } :
+        { ...version(), project_id: project, files: [{ filename, size: body.length, primary: true, hashes: { sha1: digest },
+          url: 'https://cdn.modrinth.com/data/' + project + '/versions/' + versionId + '/' + filename }] });
+      const service = new ResourceService(storage, installer, api);
+      try {
+        const { taskId } = await service.download(randomUUID(), { projectId: project, versionId, fileId: digest });
+        assert.equal(await settled(service, taskId), 'completed');
+        const request = { taskId, instanceId, expectedRevision: 1 };
+        assert.ok(isResourcePayload(request, 'resources:addToInstance')); assert.equal(isResourcePayload({ ...request, path: filename }, 'resources:addToInstance'), false);
+        await assert.rejects(addLibraryAddon(storage, installer, { ...request, expectedRevision: 2 }, () => true), { code: 'INSTANCE_CHANGED' });
+        const lock = path.join(directory, 'oucl.session.lock'); await writeFile(lock, 'owned');
+        await assert.rejects(addLibraryAddon(storage, installer, request, () => true), { code: 'INSTANCE_BUSY' }); await unlink(lock);
+        assert.deepEqual(await addLibraryAddon(storage, installer, request, () => true), { instanceId });
+        const installed = path.join(directory, kind === 'shader' ? 'shaderpacks' : 'resourcepacks', filename);
+        assert.deepEqual(await readFile(installed), body); await writeFile(installed, 'user bytes');
+        await assert.rejects(addLibraryAddon(storage, installer, request, () => true), { code: 'FILE_EXISTS' });
+        assert.equal(await readFile(installed, 'utf8'), 'user bytes');
+        assert.deepEqual(await readFile(path.join(dataDirectory, 'resource-library', kind, taskId, filename)), body);
+        const record = (await storage.readResources())!.data.items.find(item => item.taskId === taskId)!;
+        assert.equal(record.downloaded, true);
+        if (kind === 'shader') {
+          const source = await installer.verifiedResourceFile(projectRoot, record);
+          await chmod(source.file, 0o600); await writeFile(source.file, Buffer.alloc(body.length)); await unlink(installed);
+          await assert.rejects(addLibraryAddon(storage, installer, request, () => true), { code: 'HASH_MISMATCH' });
+          await assert.rejects(readFile(installed), { code: 'ENOENT' });
+        }
+      } finally { await service.close(); }
+    }
+  } finally { await installer.close(); }
 }));

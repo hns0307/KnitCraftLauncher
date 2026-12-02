@@ -38,7 +38,7 @@ try {
   let previous = '';
   for (;;) {
     const task = await launches.task(rootId, accepted.taskId);
-    if (!task) throw new Error('MISSING_LAUNCH_TASK');
+    if (!task?.session) throw new Error('MISSING_LAUNCH_TASK');
     const marker = `${task.task.execution.state}:${task.session.snapshot.state}`;
     if (marker !== previous) { console.log(JSON.stringify({ event: 'launch-status', kind, state: task.task.execution.state, session: task.session.snapshot,
       errors: task.session.errors })); previous = marker; }

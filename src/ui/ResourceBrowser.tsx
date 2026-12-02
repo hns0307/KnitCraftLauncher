@@ -2,7 +2,7 @@ import { ResourceIcon } from './ResourceIcon.js';
 import { useEffect, useRef, useState } from 'react';
 import { MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
-import type { LibraryItem, ResourceKind, ResourceProject, ResourceVersion } from '../shared/contracts/resources.js';
+import type { LibraryItem, ResourceData, ResourceKind, ResourceProject, ResourceVersion } from '../shared/contracts/resources.js';
 import type { InstanceSummary } from '../shared/contracts/instances.js';
 import type { ModInstallPlan } from '../shared/contracts/mods.js';
 import { resourceFailure } from '../shared/contracts/resources.js';
@@ -16,19 +16,20 @@ function rememberPlan(key: string, requestId?: string): void {
   try { if (requestId) localStorage.setItem(key, requestId); else localStorage.removeItem(key); } catch { /* Browser storage is optional; the durable plan remains in the main process. */ }
 }
 /** Verified library downloads and explicit, durable Mod installation plans for the selected instance. */
-export function ResourceBrowser({ enabled, kind, libraryOnly, modPlansEnabled, instance }: {
-  enabled: boolean; kind: ResourceKind; libraryOnly: boolean; modPlansEnabled: boolean; instance?: InstanceSummary;
+export function ResourceBrowser({ enabled, kind, libraryOnly, modPlansEnabled, instance, addonInstance }: {
+  enabled: boolean; kind: ResourceKind; libraryOnly: boolean; modPlansEnabled: boolean; instance?: InstanceSummary; addonInstance?: InstanceSummary;
 }) {
   const { rootId, tasks, refreshGame, queryTask, taskQueryErrors } = useLauncher();
   const [listWidth, setListWidth] = useState(60); const [dropHover, setDropHover] = useState(false);
   const resourceGrid = useRef<HTMLDivElement>(null);
   const draggedProject = useRef<string | undefined>(undefined);
   const [query, setQuery] = useState(''); const [gameVersion, setGameVersion] = useState(''); const [loader, setLoader] = useState('');
-  const [search, setSearch] = useState({ query: '', gameVersion: '', loader: '', offset: 0 }); const [refresh, setRefresh] = useState(0);
+  const [search, setSearch] = useState({ kind, query: '', gameVersion: '', loader: '', offset: 0 }); const [refresh, setRefresh] = useState(0);
+  const offset = search.kind === kind ? search.offset : 0;
   const [projects, setProjects] = useState<ResourceProject[]>([]); const [total, setTotal] = useState(0);
   const [searchFailed, setSearchFailed] = useState(false);
   const [selected, setSelected] = useState<ResourceProject>(); const [versions, setVersions] = useState<ResourceVersion[]>([]);
-  const [versionId, setVersionId] = useState(''); const [fileId, setFileId] = useState(''); const [library, setLibrary] = useState<LibraryItem[]>([]);
+  const [versionId, setVersionId] = useState(''); const [fileId, setFileId] = useState(''); const [library, setLibrary] = useState<ResourceData['resources:library']['items']>([]);
   const [busy, setBusy] = useState(false); const [versionBusy, setVersionBusy] = useState(false); const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<MessageKey>(); const [libraryError, setLibraryError] = useState<MessageKey>();
   const [plan, setPlan] = useState<ModInstallPlan>(); const [planning, setPlanning] = useState<string>(); const [planError, setPlanError] = useState<MessageKey>();
@@ -64,11 +65,11 @@ export function ResourceBrowser({ enabled, kind, libraryOnly, modPlansEnabled, i
   useEffect(() => { setSelected(undefined); setVersions([]); setVersionId(''); setFileId(''); }, [kind]);
   useEffect(() => {
     if (!enabled || libraryOnly || !window.oucl) return; let active = true; setBusy(true); setError(undefined); setSearchFailed(false);
-    void window.oucl.searchResources({ ...search, kind }).then(result => {
+    void window.oucl.searchResources({ ...search, kind, offset }).then(result => {
       if (!active) return; if (result.ok) { setProjects(result.data.items); setTotal(result.data.total); } else { setProjects([]); setSearchFailed(true); setError(result.error.messageKey); }
     }).catch(() => { if (active) { setProjects([]); setSearchFailed(true); setError('resourceNetworkFailed'); } }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
-  }, [enabled, libraryOnly, kind, search, refresh]);
+  }, [enabled, libraryOnly, kind, search, offset, refresh]);
   useEffect(() => {
     if (!enabled || !selected || !window.oucl) return; let active = true; setVersionBusy(true); setError(undefined); setVersions([]); setVersionId(''); setFileId('');
     void window.oucl.resourceVersions({ projectId: selected.projectId, gameVersion: search.gameVersion, loader: search.loader }).then(result => {
@@ -85,9 +86,9 @@ export function ResourceBrowser({ enabled, kind, libraryOnly, modPlansEnabled, i
     };
     void load(); const timer = setInterval(() => { void load(); }, 2000); return () => { active = false; clearInterval(timer); };
   }, [rootId, refresh]);
-  async function download(projectId: string, chosenVersion: string, chosenFile: string): Promise<void> {
+  async function download(projectId: string, chosenVersion: string, chosenFile: string, retryOf?: string): Promise<void> {
     if (!window.oucl || downloading) return; setDownloading(true); setError(undefined);
-    const key = `${projectId}:${chosenVersion}:${chosenFile}`; const id = requests.current.get(key) ?? crypto.randomUUID(); requests.current.set(key, id);
+    const key = retryOf ?? `${projectId}:${chosenVersion}:${chosenFile}`; const id = requests.current.get(key) ?? crypto.randomUUID(); requests.current.set(key, id);
     try { const result = await window.oucl.downloadResource(id, { projectId, versionId: chosenVersion, fileId: chosenFile });
       if (result.ok) { requests.current.delete(key); setRefresh(n => n + 1); await refreshGame(); } else { setError(result.error.messageKey); if (result.error.code !== 'TIMEOUT') requests.current.delete(key); }
     } catch { setError('unavailable'); } finally { setDownloading(false); }
@@ -128,7 +129,7 @@ export function ResourceBrowser({ enabled, kind, libraryOnly, modPlansEnabled, i
   }
   return <div className="resources-view">
     {!libraryOnly && <><div className="download-note"><span className="source-badge">Modrinth</span><p>{MESSAGES.uiResourceNotice}</p></div>
-      <form className="resource-search" onSubmit={e => { e.preventDefault(); setSelected(undefined); setSearch({ query, gameVersion: gameVersion.trim(), loader, offset: 0 }); }}>
+      <form className="resource-search" onSubmit={e => { e.preventDefault(); setSelected(undefined); setSearch({ kind, query, gameVersion: gameVersion.trim(), loader, offset: 0 }); }}>
         <input aria-label={MESSAGES.uiSearchResources} placeholder={MESSAGES.uiSearchResources} maxLength={120} value={query} onChange={e => { setQuery(e.target.value); }} />
         <input aria-label={MESSAGES.uiGameVersion} placeholder={MESSAGES.uiGameVersion} maxLength={64} value={gameVersion} onChange={e => { setGameVersion(e.target.value); }} />
         <select aria-label={MESSAGES.uiLoader} value={loader} onChange={e => { setLoader(e.target.value); }}><option value="">{MESSAGES.uiAllLoaders}</option>{['fabric', 'quilt', 'forge', 'neoforge', 'iris', 'optifine', 'vanilla', 'minecraft', 'canvas'].map(item => <option key={item} value={item}>{item}</option>)}</select>
@@ -139,8 +140,8 @@ export function ResourceBrowser({ enabled, kind, libraryOnly, modPlansEnabled, i
         {busy ? <p role="status">{MESSAGES.uiLoading}</p> : searchFailed ? null : projects.length === 0 ? <p className="empty-state">{MESSAGES.uiNoResults}</p> : projects.map(p => <button className="resource-row" draggable onDragStart={event => { draggedProject.current = p.projectId; event.dataTransfer.setData('application/x-oucl-resource', p.projectId); event.dataTransfer.effectAllowed = 'copy'; }} onDragEnd={() => { draggedProject.current = undefined; setDropHover(false); }} aria-pressed={selected?.projectId === p.projectId} key={p.projectId} onClick={() => { selectProject(p); }}>
           <ResourceIcon projectId={p.projectId} title={p.title} /><span className="resource-info"><strong>{p.title}</strong><span>{p.author} · {p.downloads.toLocaleString()} {MESSAGES.uiDownloadsCount}</span><small>{p.description}</small></span><span className="row-arrow">›</span>
         </button>)}
-        <div className="pagination"><button className="secondary" disabled={busy || searchFailed || search.offset === 0} onClick={() => { setSearch(s => ({ ...s, offset: Math.max(0, s.offset - 20) })); }}>{MESSAGES.uiPrevious}</button>
-          <span className="muted small">{Math.floor(search.offset / 20) + 1}</span><button className="secondary" disabled={busy || searchFailed || search.offset + 20 >= total || search.offset >= 10000} onClick={() => { setSearch(s => ({ ...s, offset: s.offset + 20 })); }}>{MESSAGES.uiNext}</button></div>
+        <div className="pagination"><button className="secondary" disabled={busy || searchFailed || offset === 0} onClick={() => { setSearch(s => ({ ...s, kind, offset: Math.max(0, offset - 20) })); }}>{MESSAGES.uiPrevious}</button>
+          <span className="muted small">{Math.floor(offset / 20) + 1}</span><button className="secondary" disabled={busy || searchFailed || offset + 20 >= total || offset >= 10000} onClick={() => { setSearch(s => ({ ...s, kind, offset: offset + 20 })); }}>{MESSAGES.uiNext}</button></div>
       </section><div className="resource-splitter" role="separator" tabIndex={0} aria-label={MESSAGES.uiResizePanel} aria-orientation="vertical" aria-valuemin={30} aria-valuemax={70} aria-valuenow={listWidth}
         onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={event => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) return; const bounds = resourceGrid.current?.getBoundingClientRect(); if (bounds) setListWidth(Math.max(30, Math.min(70, Math.round((event.clientX - bounds.left) / bounds.width * 100)))); }}
         onPointerUp={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
@@ -163,12 +164,13 @@ export function ResourceBrowser({ enabled, kind, libraryOnly, modPlansEnabled, i
       {!rootId ? <p className="empty-state">{MESSAGES.chooseRootFirst}</p> : library.length === 0 ? <p className="empty-state">{MESSAGES.uiEmptyLibrary}</p> : [...library].reverse().map(item => {
         const task = tasks.find(t => t.taskId === item.taskId); const failure = item.errorCode ? resourceFailure(item.taskId, item.errorCode, item.taskId) : undefined; return <article className="library-item" key={item.taskId}><div><strong>{item.title}</strong><span className="tag">{item.kind === 'mod' ? MESSAGES.uiMods : item.kind === 'shader' ? MESSAGES.uiShaders : MESSAGES.uiResourcepacks}</span>
           <p className="muted small">{item.versionName} · {item.filename} · {size(item.size)}</p></div>
-          {item.downloaded ? <><span className="success">{MESSAGES.uiDownloaded}</span>{item.kind === 'mod' && modPlansEnabled && instance &&
+          {item.downloaded ? <><span className="success">{MESSAGES.uiDownloaded}</span>{item.kind !== 'mod' && item.filename.toLowerCase().endsWith('.zip') &&
+            <LibraryAddon key={`${item.taskId}:${addonInstance?.instanceId}:${addonInstance?.revision}`} item={item} instance={addonInstance} />}{item.kind === 'mod' && modPlansEnabled && instance &&
             <button className="secondary" disabled={!!planning || cancelling || instance.state !== 'ready'} onClick={() => { void previewPlan(item); }}>{planning === item.taskId ? MESSAGES.modsPlanning : MESSAGES.modsPlan}</button>}</> : task && <InstallTask initial={task} onSettled={refreshGame} />}
           {failure && !failure.ok && <p className="form-error" role="alert">{MESSAGES[failure.error.messageKey]}</p>}
           {!item.downloaded && !task && <><p>{MESSAGES.taskObservationUnconfirmed}</p><button onClick={() => { void queryTask(item.taskId); }}>{MESSAGES.taskQueryOriginal}</button></>}
           {taskQueryErrors[item.taskId] && <p role="status">{MESSAGES[taskQueryErrors[item.taskId]!]}</p>}
-          {!item.downloaded && task && ['failed', 'cancelled'].includes(task.state) && <button className="secondary" disabled={downloading} onClick={() => { void download(item.projectId, item.versionId, item.fileId); }}>{MESSAGES.uiRetry}</button>}
+          {!item.downloaded && task && (['failed', 'cancelled'].includes(task.state) || task.state === 'needsRecovery' && item.retryable) && <button className="secondary" disabled={downloading} onClick={() => { void download(item.projectId, item.versionId, item.fileId, item.taskId); }}>{MESSAGES.uiRetry}</button>}
           {plan?.rootVersionId === item.versionId && plan.instanceId === instance?.instanceId && <div className="mod-plan-preview" data-plan-state={plan.state}>
             <strong>{planCancelled ? MESSAGES.modsPlanCancelled : plan.state === 'ready' ? MESSAGES.modsPlanReady : plan.state === 'conflict' ? MESSAGES.modsPlanConflict : MESSAGES.modsPlanUnknown}</strong>
             <p>{MESSAGES.modsPlanFiles}: {plan.items.length} · {MESSAGES.modsPlanDownload}: {size(plan.totalDownloadBytes)}</p>
@@ -183,5 +185,30 @@ export function ResourceBrowser({ enabled, kind, libraryOnly, modPlansEnabled, i
       {planError && <p className="form-error" role="alert">{MESSAGES[planError]}</p>}
       {planning === 'restore' && <p role="status">{MESSAGES.modsPlanRestoring}</p>}
     </section>
+  </div>;
+}
+
+function LibraryAddon({ item, instance }: { item: LibraryItem; instance: InstanceSummary | undefined }) {
+  const [state, setState] = useState<'idle' | 'confirm' | 'saving' | 'done'>('idle');
+  const [error, setError] = useState<MessageKey>();
+  if (!instance || instance.state !== 'ready' || instance.isolation === 'off') return <small>{MESSAGES.resourceChooseIsolated}</small>;
+  const target = instance;
+  async function confirm() {
+    if (!window.oucl || state !== 'confirm') return;
+    setState('saving'); setError(undefined);
+    try {
+      const result = await window.oucl.addResourceToInstance({ taskId: item.taskId, instanceId: target.instanceId, expectedRevision: target.revision });
+      if (result.ok) { setState('done'); return; }
+      setError(result.error.messageKey);
+    } catch { setError('unavailable'); }
+    setState('idle');
+  }
+  return <div className="library-addon">
+    {state === 'done' ? <p role="status">{MESSAGES.resourceAttached} {target.displayName}</p> : state === 'idle'
+      ? <button className="secondary" onClick={() => { setError(undefined); setState('confirm'); }}>{MESSAGES.resourceAttach}</button>
+      : <><p>{MESSAGES.resourceAttachTarget} · <strong>{target.displayName}</strong> · {item.filename}</p>
+        <button disabled={state === 'saving'} onClick={() => { void confirm(); }}>{MESSAGES.resourceConfirmAttach}</button>
+        <button disabled={state === 'saving'} onClick={() => { setState('idle'); }}>{MESSAGES.resourceCancelAttach}</button></>}
+    {error && <p className="form-error" role="alert">{MESSAGES[error]}</p>}
   </div>;
 }
