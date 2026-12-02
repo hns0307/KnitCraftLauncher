@@ -55,6 +55,11 @@ try {
   for (const mode of ['clean', 'restart']) {
     await run(electron, [...flags, path.resolve('scripts/electron-smoke.cjs')], { ...environment, OUCL_SMOKE_MODE: mode });
   }
+  if (edition.id === 'standard' && environment.OUCL_SMOKE_OFFLINE === '1') {
+    for (const selection of ['choose', 'restore', 'reordered', 'not-ready', 'missing-account', 'missing-instance']) {
+      await run(electron, [...flags, path.resolve('scripts/electron-smoke.cjs')], { ...environment, OUCL_SMOKE_SELECTION: selection });
+    }
+  }
 } finally {
   if (games) await rm(games, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

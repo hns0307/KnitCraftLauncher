@@ -4,6 +4,8 @@
 
 ## 1. 使用方式与状态
 
+2026-12-02 修复 KnitCraftLauncher 的首页启动选择。回归验证覆盖两个离线档案、同一游戏目录下的两个实例夹具、完整退出重开、列表换序和选择不可用时阻止启动。[Issue #2](https://github.com/hns0307/KnitCraftLauncher/issues/2)
+
 2026-12-02 内置插件宿主（#64）完整迁移进入 G2。按 [ADR 005](../../docs/adr/ADR-005-bundled-plugin-host.md) 验收随包清单、生命周期、界面贡献、任务 provider、账号和制品接口。校园版与最小启动器通过各自的 Windows 冒烟和 EXE 打包验证。 [#64](https://github.com/hns0307/OUCL/issues/64)
 
 2026-12-02 内置插件宿主（#64）。固定整合包预览迁移进入 G2，只迁移原预览通道、握手能力与 Minecraft 下载页入口。启停及请求排空已通过 PR #67 的 Windows CI。按用户要求依次推进，先交付 [#66](https://github.com/hns0307/OUCL/issues/66) 评审文档，再迁移官方外壳与首页，随后推进任务提供者、Java 与安装器及其余领域。[设计草案](../../docs/PLUGIN_HOST_DRAFT.md) · [#64](https://github.com/hns0307/OUCL/issues/64)

@@ -27,6 +27,7 @@ export function PlayerLaunchPanel({ avatar = true }: { avatar?: boolean }) {
       ? <LaunchControls key={`${state.rootId}:${instance.instanceId}`} instance={instance}
         accountId={account?.ready ? account.accountId : undefined} current={overviewSession(instance.instanceId, sessions)} />
       : <button className="primary" disabled>{MESSAGES.launchGame}</button>}
+    {instance?.state === 'ready' && !state.accountId && <span className="storage-note">{MESSAGES.chooseAccountFirst}</span>}
   </aside>;
 }
 
@@ -36,15 +37,20 @@ export function InstanceLaunchPanel() {
   const appearance = useDesktop(data => data.preview ?? data.snapshot.appearance);
   const instance = state.instances.find(item => item.instanceId === state.instanceId);
   const loader = instance && state.instanceLoaders[instance.instanceId];
+  const rootUnavailable = !state.rootId && state.roots.some(root => !root.available);
   return <section className="panel selected-instance" style={{ order: appearance.homeOrder.indexOf('game') }}>
     <div className="section-heading"><h2>{MESSAGES.uiSelectedGame}</h2><span className="tag">
       {loaderName(loader?.kind, loader?.kind === 'vanilla' ? undefined : loader?.version)}</span></div>
     {instance ? <>
       <h3>{instance.displayName}</h3>
       <div className="instance-facts"><span><small>{MESSAGES.uiGameVersion}</small><strong>{instance.mcVersionId}</strong></span></div>
+      {instance.state !== 'ready' && <p role="status">{MESSAGES.selectedInstanceUnavailable}</p>}
       <PluginSlot name="home.instance" />
-    </> : !has('instances.v1') ? <p role="status">{status === 'connecting' ? MESSAGES.connecting : MESSAGES.rootsUnavailable}</p>
-      : <div className="empty-state"><h3>{MESSAGES.uiStartHere}</h3><p>{MESSAGES.uiFirstInstall}</p>
+    </> : state.instanceId ? <p role="status">{state.instancesComplete || state.gameListError || status === 'disconnected'
+      ? MESSAGES.selectedInstanceUnavailable : MESSAGES.checkingSelectedInstance}</p>
+      : !has('instances.v1') ? <p role="status">{status === 'connecting' ? MESSAGES.connecting : MESSAGES.rootsUnavailable}</p>
+      : rootUnavailable ? <p role="status">{MESSAGES.rootUnavailable}</p>
+        : <div className="empty-state"><h3>{MESSAGES.uiStartHere}</h3><p>{MESSAGES.uiFirstInstall}</p>
         <button onClick={() => { state.setPage(state.rootId ? 'downloads' : 'settings'); }}>
           {state.rootId ? MESSAGES.uiInstallGame : MESSAGES.chooseStorage}</button></div>}
   </section>;

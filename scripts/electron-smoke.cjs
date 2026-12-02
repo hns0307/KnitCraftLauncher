@@ -14,11 +14,12 @@ const { edition, manifests } = JSON.parse(process.env.OUCL_SMOKE_CATALOG);
 const campus = edition.id === 'campus';
 const fullEdition = edition.id !== 'minimal';
 const restart = process.env.OUCL_SMOKE_MODE === 'restart';
+const selection = process.env.OUCL_SMOKE_SELECTION && require('./smoke-launch-selection.cjs')(process.env.OUCL_SMOKE_SELECTION);
 const channels = new Set();
 const handle = ipcMain.handle.bind(ipcMain);
 const removeHandler = ipcMain.removeHandler.bind(ipcMain);
 ipcMain.handle = (channel, callback) => {
-  handle(channel, callback);
+  handle(channel, selection ? selection.handler(channel, callback) : callback);
   channels.add(channel);
 };
 ipcMain.removeHandler = channel => {
@@ -295,6 +296,13 @@ async function run(window) {
       return { connected: !!document.querySelector('[data-status="connected"]'), bridgeKeys: Object.keys(window.oucl), nodeAbsent: typeof require === 'undefined' && typeof process === 'undefined', result };
     })()`);
     assert.ok(renderer.connected);
+    if (selection) {
+      await selection.verify(window, until);
+      console.log('SMOKE_LAUNCH_SELECTION_PASS', process.env.OUCL_SMOKE_SELECTION);
+      clearTimeout(timeout);
+      app.quit();
+      return;
+    }
     const expectedKeys = JSON.parse(process.env.OUCL_SMOKE_BRIDGE_KEYS);
     assert.ok(expectedKeys.includes('handshake'));
     assert.deepEqual([...renderer.bridgeKeys].sort(), expectedKeys.sort());

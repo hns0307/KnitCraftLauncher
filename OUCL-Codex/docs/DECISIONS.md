@@ -1,5 +1,9 @@
 # OUCL · 审批与未决决策记录
 
+## 2026-12-02 · 首页启动选择恢复
+
+用户要求「完成Issue2,提交PR并合并」。G2 授权覆盖重开后恢复账号和实例、原选择不可用时提示重选、回归验证及 PR 合并。渲染层在当前启动器配置中保存明确选定的账号 ID，并按游戏目录 ID 保存实例选择。[Issue #2](https://github.com/hns0307/KnitCraftLauncher/issues/2)
+
 ## 2026-12-02 随包插件宿主完整迁移
 
 用户明确要求“完成Issue #64”。G2 授权覆盖 Issue 中的内置插件宿主、界面扩展、跨进程契约、业务 provider 和两套发行版。采用现有工具链，沿用数据所有权与 Electron 安全约束。 [ADR 005](../../docs/adr/ADR-005-bundled-plugin-host.md) · [#64](https://github.com/hns0307/OUCL/issues/64)
