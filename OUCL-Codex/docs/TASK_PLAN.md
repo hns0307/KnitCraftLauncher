@@ -4,7 +4,7 @@
 
 ## 1. 使用方式与状态
 
-2026-12-02 内置插件宿主（#64）。固定整合包预览迁移进入 G2，只迁移原预览通道、握手能力与 Minecraft 下载页入口。按审批范围验证启停与请求排空。官方外壳、首页及其他领域迁移属于后续增量。[设计草案](../../docs/PLUGIN_HOST_DRAFT.md) · [#64](https://github.com/hns0307/OUCL/issues/64)
+2026-12-02 内置插件宿主（#64）。固定整合包预览迁移进入 G2，只迁移原预览通道、握手能力与 Minecraft 下载页入口。启停及请求排空已通过 PR #67 的 Windows CI。按用户要求依次推进，先交付 [#66](https://github.com/hns0307/OUCL/issues/66) 评审文档，再迁移官方外壳与首页，随后推进任务提供者、Java 与安装器及其余领域。[设计草案](../../docs/PLUGIN_HOST_DRAFT.md) · [#64](https://github.com/hns0307/OUCL/issues/64)
 
 2026-12-02 根 README 维护。补齐 Windows 发行版下载、首次启动、功能条件与源码运行指引，经发行制品、相对链接、界面文案和构建脚本核对后通过 PR 交付。 [#51](https://github.com/hns0307/OUCL/issues/51)
 

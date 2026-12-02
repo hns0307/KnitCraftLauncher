@@ -1,103 +1,57 @@
-# ADR 草案：OUCL 内置插件宿主
+# ADR 草案 · OUCL 内置插件宿主
 
-关联 [Issue #64](https://github.com/hns0307/OUCL/issues/64)。已通过 GitHub 核对迁移基线 `4679bff` 的源码，本地检出与工程验证仍待恢复 Git 访问。
+本记录跟踪 [整体迁移 #64](https://github.com/hns0307/OUCL/issues/64) 和 [架构文档 #66](https://github.com/hns0307/OUCL/issues/66)。固定整合包只读预览获批并已在 [PR #67](https://github.com/hns0307/OUCL/pull/67) 的 Windows CI 验证。通用清单、SDK 和后续领域的接口仍是评审草案。
 
-**状态：固定整合包预览的迁移方案已批准。** 通用 SDK、发行版清单和其他插件的设计仍待评审。
+## 首个增量的架构决策
 
-首条迁移路径使用共享内置清单，由 esbuild 和 Vite 静态打包。Main 的 `FixedPackPlugin` 管理现有 `packs:inspectFixed` 注册与排空，preload 保留静态桥，React 在 Minecraft 下载页的插槽按握手能力挂载贡献。窗口获得焦点时重新读取现有握手，忽略迟到回复。内部控制器用于本地验证，应用未开放面向玩家的动态启停入口。
+随包内置功能使用现有 TypeScript 工具链，由 esbuild 和 Vite 静态打包。Main 在成功注册处理器后发布能力，Preload 暴露预先装配的桥接方法，Renderer 依据实际握手结果挂载贡献。固定预览沿用已有 `packs:inspectFixed` 通道、请求结构和私有 Worker，在禁用后立即撤销能力与处理器，等待旧请求排空再启用。内置声明和工厂映射目前是手工维护的 TypeScript。未来若需要从统一清单生成装配，应先证明生成的桥接、实际处理器和握手结果能够一致校验。
 
-## 架构决策
+Cordis 保留为内部生命周期实现的候选，选型需评估运行时体积、许可证、维护状况、Electron 打包与失败回收。SDK 类型由 OUCL 定义。第三方插件安装、签名和不同信任等级下的沙箱单独设计。
 
-建议先用仓库现有 TypeScript 工具链实现生命周期，验证一个内置插件。主进程入口目前同时装配服务、注册处理器和声明能力，preload 与 React 又各自维护入口。由受信构建清单统一声明这些贡献，再由宿主根据本次激活结果控制可用性。代价是加入清单校验、生成产物一致性检查和回滚逻辑。
-
-Cordis 可作为后续内部实现候选。采用前需评估运行时体积、许可证、维护情况、Electron 打包兼容性，以及能否在部分激活失败时可靠释放资源。插件契约使用 OUCL 自有类型，避免把宿主选型暴露给插件。首轮范围限定发行版随包提供的代码，第三方安装、签名和沙箱另行设计。
-
-## 依赖与所有权
+## 进程边界与服务所有权
 
 ```mermaid
 flowchart TD
-  manifest["发行版与插件清单"] --> host["Main：宿主与 IPC 注册"]
-  manifest --> preload["Preload：生成的桥接白名单"]
-  manifest --> ui["Renderer：页面与插槽注册"]
-  ui --> preload
-  preload --> host
-  host --> packs["Main：预览插件、协调器与读者"]
-  packs --> worker["Worker：读取固定整合包样本"]
-  host --> services["Main：原有任务、实例与启动服务"]
-  host -. "握手能力" .-> ui
+  Build["构建期 · 内置声明"] --> Renderer["Renderer · 下载页与预览插槽"]
+  Build --> Preload["Preload · 静态桥接白名单"]
+  Build --> Main["Main · IPC 注册与能力发布"]
+  Renderer -->|inspectFixedPack| Preload
+  Preload -->|packs:inspectFixed| Main
+  Main -->|校验发送方和请求| Plugin["预览插件 · 取消与排空"]
+  Plugin -->|选择后受限读取| Worker["Worker · 固定样本校验"]
+  Main -.->|握手中的实际能力| Renderer
 ```
 
-宿主拥有注册表、IPC 发送方授权及能力发布。预览插件拥有本功能的协调器、进行中的选择与读取、私有 worker 的释放。现有业务服务继续拥有持久任务、实例文件和游戏进程及其恢复规则，任意 UI 替换均通过公开能力访问这些服务。
-
-## 基线接线
-
-| 位置 | 现有行为与拟迁移边界 |
+| 所有者 | 持有的资源与责任 |
 | --- | --- |
-| `src/main/index.ts` | 创建 `FixedPackReader` 与 `FixedPackCoordinator`，随 worker 可用性公布能力，并注册 `PACK_CHANNEL`。首个插件接管这些注册及对应释放。发送方销毁和主帧导航仍须撤销该发送方的预览授权。 |
-| `src/ipc/packs.ts` | `handleFixedPack` 校验发送方、请求版本与结果。继续复用现有校验和错误结构。 |
-| `src/ipc/preload.ts` 与 `preload-packs.ts` | 目前手动装配 `createPacksBridge`。将其登记到构建清单，保留 `inspectFixedPack(requestId)` 及原生选择器调用语义。 |
-| `src/shared/contracts/handshake.ts` 与 `src/ui/App.tsx` | 保留 `packs.fixed-preview.v1`，由实际激活状态决定是否公布。在 Minecraft 下载页的原有位置渲染预览贡献。 |
+| Main 宿主 | 维护受信窗口和会话，校验发送方与请求，提供注册、撤销和实际能力握手。主帧导航或发送方销毁时撤销预览权限。 |
+| 预览插件 | 持有这一次启用对应的协调器和注销函数。停用时处理旧选择器的迟到结果，取消正在读取的请求，等待 Worker 退出。 |
+| 原有 Main 业务服务 | 实例及 gameDir 由实例服务管理，持久任务由任务存储与各业务处理器管理，JVM 与恢复由启动服务负责。UI 贡献经现有命令访问这些服务。 |
+| Preload 与 Renderer | Preload 检查请求及响应，调用不可用时返回 `UNAVAILABLE`。Renderer 提交请求 ID 并显示结果。窗口重新获得焦点时读取握手，丢弃过时响应。 |
 
-停用期间新的预览请求返回现有 `UNAVAILABLE` 结果。若原生选择器已打开，丢弃其迟到结果，并复核发送方和激活状态后才允许开始文件读取。网站中心的 `.mrpack` 导入有独立入口和安装流程，固定预览的注册与释放仅管理自身资源。
+### 可追溯的固定预览清单
 
-### 预览迁移的实现切面
+以下字段对应 PR #67 中 `858b0bb` 的实际接线。
 
-| 位置 | 拟改动 | 验证 |
+| 声明 | 当前值 | 实现 |
 | --- | --- | --- |
-| Main 装配与预览插件 | 包装已有 reader 和 coordinator。预览 handler 成功注册后才公布能力。停止时撤销能力并移除该通道，之后取消已登记请求。 | worker 缺失、注册失败、连续启停、旧桥接调用。 |
-| 构建与 preload | 从受信清单静态装配预览桥接。保留 `packs:inspectFixed` 请求与响应结构。通道已移除时，现有 preload 将调用失败转换为 `UNAVAILABLE`。 | 构建清单、桥接名单、处理器和握手结果交叉核对。 |
-| 下载页与握手 | 基线 `App.tsx` 只在挂载时握手。将能力读取整理为可重用的刷新路径。首轮由本地验证控制器触发启停与刷新，随后按实际能力挂载原位置的预览贡献。 | 在挂载状态下启停，核对入口随刷新消失或恢复。避免要求重新进入整个应用。 |
+| 插件 ID | `oucl.fixed-pack-preview` | [内置声明](../src/shared/plugins/builtin.ts) |
+| 首次启用及 UI 位置 | `true`、`downloads.minecraft` | [Main 装配](../src/main/index.ts)、[渲染插槽](../src/ui/PluginSlot.tsx)、[下载页](../src/ui/App.tsx) |
+| 能力、IPC 通道与版本 | `packs.fixed-preview.v1`、`packs:inspectFixed`、`contractVersion: 1` | [共享契约](../src/shared/contracts/packs.ts)、[IPC 校验](../src/ipc/packs.ts) |
+| Preload 方法 | `inspectFixedPack(requestId)` | [内置桥接工厂](../src/ipc/plugin-bridges.ts)、[预览桥接](../src/ipc/preload-packs.ts) |
+| 请求与读取所有者 | `FixedPackPlugin`、`FixedPackCoordinator`、`FixedPackReader` | [生命周期](../src/main/fixed-pack-plugin.ts)、[协调器](../src/services/packs/coordinator.ts)、[私有 Worker 读者](../src/services/packs/fixed-reader.ts) |
 
-启停建议采用以下状态转换：
+停用先撤销能力与调用入口，再排空已有请求。已退出服务的桥接引用会得到 `UNAVAILABLE`；原生选择器可能晚于停用结算，旧结果会在读文件之前被丢弃。取消读取要等 Worker 真正退出才能释放占用。网站中心的 `.mrpack` 导入使用独立的安装流程。
 
-```mermaid
-stateDiagram-v2
-  [*] --> Inactive
-  Inactive --> Activating: 启用
-  Activating --> Active: 注册成功
-  Activating --> Inactive: 注册失败并释放
-  Active --> Draining: 停用并撤销能力
-  Draining --> Inactive: 选择器已结算且 worker 已退出
-```
+## 通用清单与 SDK 草案
 
-进入 `Draining` 后立即撤销预览能力与外部入口。原生选择器由 Electron 管理，保留旧协调器的请求记录直到选择器返回。已开始读取的任务通过现有 `AbortSignal` 终止，`FixedPackReader.preview` 在 worker 退出时结算。排空结束前，重新启用返回忙碌状态；后续调用可以再次启用。该规则只约束预览插件，其他已激活插件可以继续工作。
-
-### 基线探针结果
-
-从 GitHub 读取 `4679bff` 的 `src/services/packs/coordinator.ts`，以 Node 24 的 TypeScript 转换模式加载源码，使用可手动结算的选择器和 worker 回调执行三个隔离用例。三项通过。
-
-| 场景 | 实测 |
+| 清单 | 候选字段与校验 |
 | --- | --- |
-| 同一协调器在选择器打开后收到 `removeSender` | 相同请求 ID 仍返回原 Promise。新 ID 被拒绝。旧选择器迟到的路径未进入读取回调。 |
-| 协调器收到正在读取的发送方的取消 | 已传入读取回调的信号触发 abort。读取回调结算之前，另一发送方无法进入读取。 |
-| 旧协调器仍持有选择器时创建新协调器 | 新协调器接受同一发送方的新选择器回调，说明需要跨激活周期保留排空状态。 |
+| 插件 | `schemaVersion`、`id`、`version`、`sdkRange`、`requires`、`provides`、`mainEntry`、`bridges`、`ui`。入口来自受信构建清单。`requires` 带依赖范围及是否可选，`provides` 声明带版本的能力。 |
+| 发行版 | `schemaVersion`、`id`、`bundled`、`enabledByDefault`、`requiredCapabilities`、`defaultWorkbench`。默认启用项须随包，每项必需能力须有兼容且可激活的提供者，官方回退外壳须可用。 |
+| 桥接 | 能力 ID、公开方法、IPC 通道及现有请求／响应校验引用。构建只装配清单允许的工厂，运行时按已激活能力授权。 |
 
-这些用例使用受控 Promise，原生选择器和实际 worker 退出仍需在 Electron 运行验证。首轮优先使用原通道与原握手请求，新增本地启停和刷新接线仅用于验证。面向用户的启停控制及能力变更通知留待后续评审。
-
-## 首个增量
-
-以随包的固定整合包只读预览验证插件生命周期。默认启用，维持现有入口和调用结果。禁用后移除该功能的入口、主进程处理器和握手能力。此增量使用内存中的启用配置进行验证，持久化启停选项留待后续设计。
-
-| 进程 | 职责 |
-| --- | --- |
-| 构建期 | 由受信发行版清单生成插件装配信息和 preload 桥接清单。主进程实际注册成功的能力决定运行时握手结果。 |
-| 主进程 | 校验依赖，激活插件，登记其处理器与释放函数，验证 IPC 发送方、参数及能力状态。 |
-| Preload | 只暴露构建期声明的桥接方法。运行时服务停用时，即使页面持有旧引用，调用也通过现有错误结构被拒绝。 |
-| 渲染进程 | 根据握手能力挂载固定预览入口。组件卸载时释放订阅，丢弃已卸载视图的异步结果。 |
-| Worker | 由拥有该任务与资源的服务管理。固定预览沿用现有执行路径。 |
-
-## 清单与 SDK 草案
-
-以下字段和签名供评审。入口和桥接模块须来自构建时已知的集合。
-
-| 清单 | 草案字段 |
-| --- | --- |
-| 插件 | `id`、`version`、`sdkRange`、`requires`（插件或服务引用及兼容范围）、`provides`（带版本能力）、`mainEntry`、`bridges`、`ui` |
-| 发行版 | `id`、`bundled`、`enabledByDefault`、`requiredCapabilities`、`defaultWorkbench`。首次启用项必须随包，必需能力须由至少一个可激活的提供者满足。 |
-| 桥接 | 能力 ID、公开方法、IPC 通道及既有请求／响应校验模块引用。预览示例为 `packs.fixed-preview.v1`、`inspectFixedPack`、`packs:inspectFixed`。 |
-| 界面贡献 | 贡献 ID、类别、目标、所需能力及组件入口。预览示例为 Minecraft 下载页的具名插槽。 |
-
-主进程生命周期接口草案如下。类型参数代表预先声明并校验过的契约，注册操作同时将释放函数登记到当前激活事务。
+以下签名描述接口职责，服务和命令类型由各自的版本化契约定义。
 
 ```ts
 interface PluginModule {
@@ -108,32 +62,36 @@ interface ActivationContext {
   requireService<T>(key: ServiceKey<T>): T;
   provideService<T>(key: ServiceKey<T>, service: T): void;
   registerCommand<Request, Response>(
-    command: CommandContract<Request, Response>,
+    contract: CommandContract<Request, Response>,
     handler: CommandHandler<Request, Response>,
   ): void;
   onDispose(dispose: () => void | Promise<void>): void;
 }
+
+interface RendererContribution {
+  id: string;
+  kind: 'theme' | 'slot' | 'route' | 'page-replacement' | 'workbench';
+  target: string;
+  entry: string;
+  requiredCapabilities?: readonly string[];
+  order?: number;
+}
 ```
 
-界面扩展顺序为主题变量、具名插槽、路由、业务页替换及工作台外壳。可叠加贡献按显式顺序及稳定 ID 排序。独占替换采用明确选中的提供者，未选中时使用官方实现。页面或外壳渲染失败时由错误边界回退。插件停用时卸载贡献。默认外壳应可通过宿主的恢复入口重新选择。
+| 界面扩展 | 注册和回退规则 |
+| --- | --- |
+| 主题与插槽 | 主题条目提供可声明的变量，插槽条目指向具名位置和组件。可叠加插槽按 `order` 与稳定 ID 排序，单个贡献渲染失败时隔离该贡献。 |
+| 独立页面 | 以稳定路由 ID 登记导航和组件，重复 ID 产生明确的冲突诊断。停用或不可用时收回该导航并返回首页。 |
+| 页面与工作台替换 | 针对目标页或工作台登记替代组件，同时只采用一个明确选中的有效提供者。缺依赖、停用或组件失败时恢复官方实现。外壳通过具名区域布置导航、侧栏和内容视口，由渲染宿主保留业务页面及订阅。 |
 
-### 版本与状态
+### 兼容性、失败与停用
 
-- 清单格式、宿主 SDK、业务能力版本分别校验。宿主在执行入口前拒绝不兼容的 SDK 和服务依赖。新增兼容字段采用次版本，破坏性变更采用新主版本。迁移预览沿用现有 IPC v1。
-- 激活成功后统一发布能力。首个增量可复用握手命令重新获取能力，由宿主驱动渲染层刷新。若后续引入能力变更事件，事件名称、订阅释放及断线语义另行评审。
-- 重启时按依赖重新计算可用能力。后续持久化启停时保存用户选择，不能停用必需能力的最后一个可用提供者。
+- 清单格式、SDK 和业务能力各自独立版本化。未知的清单主版本或不兼容的 `sdkRange` 在执行入口前拒绝，诊断须指出插件及期望范围。业务能力沿用显式版本 ID，例如 `packs.fixed-preview.v1`，不兼容改动以新主版本单独协商。
+- 宿主先检验重复 ID、缺失的必需依赖、版本冲突和依赖循环，再按依赖顺序激活。可选依赖缺失时只隐藏要求该能力的贡献。激活失败逆序释放本次已登记资源，握手仅公布已成功注册的能力。
+- 停用停止接受新请求，撤销能力和 UI 入口，按服务所有权取消或交接在途操作，再释放资源。进行中的游戏和持久任务保留原有所有权和恢复协议。替换 UI 沿用已有账号、实例和任务选择。
 
-宿主在激活前检查缺失依赖、循环和重复注册。激活失败时逆序释放该次已登记资源，握手仅公布成功激活的能力。停用顺序为停止接受新调用、撤销能力和界面入口、处理在途调用、释放后台资源。后续迁移有持久任务的插件时，业务服务须先明确任务与会话的所有权及交接方式。
+## 验证证据与交付顺序
 
-## 验收
-
-- 启用时，从正常 UI 入口打开固定整合包预览，核对响应与迁移前一致。
-- 停用时，入口消失、握手不再声明该能力，旧桥接引用得到受控拒绝。重新启用时只注册一套处理器。
-- 模拟注册过程中抛错，确认已登记的资源被回收，加载失败的能力不出现在握手里。其他已启用能力仍可调用。
-- 执行基线已有的 `pnpm check`（类型检查、lint、单测与构建）及 `pnpm smoke`。记录基线与迁移后的实际结果。
-
-## 后续顺序
-
-固定预览验证通过后，迁移官方外壳和首页，验证卡片、路由、替换与回退。随后迁移任务 provider、Java 和安装器，再按领域迁移其他内置功能，最后建立最小版与校园版清单并验证已有数据兼容性。
-
-宿主生命周期使用仓库现有工具链，Cordis 保留为 ADR 的选型候选。新增 IPC 或引入第三方依赖须另行评审。
+- 首阶段在提交 `858b0bb` 的 [Windows CI](https://github.com/hns0307/OUCL/actions/runs/46879098850) 完成。`pnpm check` 共 1,039 项，1,036 通过、3 跳过、0 失败。Electron 离线冒烟记录 `fixedPackPluginLifecycle: true`，覆盖撤销入口、旧桥接拒绝及选择器排空后的重新启用。Windows EXE 构建和依赖审计通过。选择器使用受控夹具，Worker 的取消和结算另有[专项用例](../tests/fixed-pack-plugin.test.ts)。
+- 第二阶段迁移默认外壳与首页。以首页卡片、独立页面、首页替换和自定义外壳验证复用及回退。验证下载表单、当前账号和实例、任务状态，以及切换后 Microsoft 登录仍可取消。
+- 随后按任务提供者、Java 与安装器、其他业务插件的顺序拆分。最后组装最小启动器与校园版，分别验证打包、握手、离线冒烟和已有数据兼容性。
