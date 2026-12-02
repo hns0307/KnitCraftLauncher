@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import electron from 'electron';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { editionCatalog, generatePluginTypes } from './plugin-catalog.mjs';
@@ -49,12 +49,32 @@ try {
     ].join('\n'));
     await run(path.join(javaHome, 'bin/javac.exe'), ['--release', '17', '-d', classes, source], environment);
     await run(path.join(javaHome, 'bin/jar.exe'), ['--create', '--file', jar, '-C', classes, '.'], environment);
-    games = await mkdtemp(path.join(tmpdir(), 'oucl-smoke-games-'));
-    Object.assign(environment, { OUCL_SMOKE_GAMES: games, OUCL_SMOKE_JAVA: path.join(javaHome, 'bin/java.exe'), OUCL_SMOKE_JAR: jar });
+    Object.assign(environment, { OUCL_SMOKE_JAVA: path.join(javaHome, 'bin/java.exe'), OUCL_SMOKE_JAR: jar });
   }
-  for (const mode of ['clean', 'restart']) {
-    await run(electron, [...flags, path.resolve('scripts/electron-smoke.cjs')], { ...environment, OUCL_SMOKE_MODE: mode });
+  const smoke = mode => run(electron, [...flags, path.resolve('scripts/electron-smoke.cjs')], { ...environment, OUCL_SMOKE_MODE: mode });
+  if (javaHome && product.edition === 'standard') {
+    const portable = path.join(profile, 'portable');
+    const moved = path.join(profile, 'portable moved');
+    const profilePath = path.join(product.runtimeDirectory, 'oucl-smoke-profile');
+    environment.OUCL_SMOKE_PORTABLE = '1';
+    environment.OUCL_SMOKE_PROFILE = path.join(portable, profilePath);
+    environment.OUCL_SMOKE_GAMES = path.join(portable, product.gameDirectory);
+    await mkdir(environment.OUCL_SMOKE_PROFILE, { recursive: true });
+    await mkdir(environment.OUCL_SMOKE_GAMES, { recursive: true });
+    await smoke('clean');
+    await rename(portable, moved);
+    environment.OUCL_PORTABLE_ROOT = moved;
+    environment.OUCL_SMOKE_PROFILE = path.join(moved, profilePath);
+    environment.OUCL_SMOKE_GAMES = path.join(moved, product.gameDirectory);
+    await smoke('relocate');
+  } else {
+    if (javaHome) {
+      games = await mkdtemp(path.join(tmpdir(), 'oucl-smoke-games-'));
+      environment.OUCL_SMOKE_GAMES = games;
+    }
+    await smoke('clean');
   }
+  await smoke('restart');
 } finally {
   if (games) await rm(games, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

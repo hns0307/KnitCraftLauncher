@@ -60,6 +60,7 @@ export type StorageCommand = { kind: 'accept'; ownerId: string; requestId: strin
   | { kind: 'object:clear' }
   | { kind: 'installation:get' }
   | { kind: 'installation:set'; data: Installation }
+  | { kind: 'installation:relocate'; expectedRevision: number; data: Installation }
   | { kind: 'catalog:get' }
   | { kind: 'catalog:set'; expectedRevision: number; data: CatalogCache }
   | { kind: 'transfer:get'; key: string }
@@ -174,6 +175,10 @@ export function parseStorageRequest(value: unknown): StorageRequest {
     requireMessage(data.summary.instanceId === command.instanceId.toLowerCase() && data.summary.revision === command.expectedRevision + 1);
   }
   else if (command.kind === 'installation:set') { requireMessage(exact(command, ['kind', 'data'])); parseInstallation(command.data); }
+  else if (command.kind === 'installation:relocate') {
+    requireMessage(exact(command, ['kind', 'expectedRevision', 'data']) && integer(command.expectedRevision) && command.expectedRevision > 0);
+    parseInstallation(command.data);
+  }
   else if (command.kind === 'catalog:set') { requireMessage(exact(command, ['kind', 'expectedRevision', 'data']) && integer(command.expectedRevision)); parseCatalogCache(command.data); }
   else if (command.kind === 'transfer:get') requireMessage(exact(command, ['kind', 'key']) && typeof command.key === 'string' && /^[a-f0-9]{64}$/.test(command.key));
   else if (command.kind === 'transfer:set') { requireMessage(exact(command, ['kind', 'expectedRevision', 'record']) && integer(command.expectedRevision)); parseTransferRecord(command.record); }

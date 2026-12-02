@@ -16,6 +16,8 @@
 
 ### 当前授权范围（每次开发首先核对）
 
+2026-12-02 G2 维护。用户要求完成 KnitCraftLauncher Issue #3 并提交和合并 PR。设置页提供已登记游戏库的重新定位，验收覆盖原库身份、取消和误选、移动后的存档目录及重启持久化。 [Issue #3](https://github.com/hns0307/KnitCraftLauncher/issues/3) · [目录契约](../../docs/contracts/ROOTS.md)
+
 2026-12-02 启动器主仓库迁移。用户要求以 KnitCraftLauncher 为主仓库，将 OUCL 收为社团插件仓库并同步 Issue 和 PR 历史。验收覆盖两个发行版的清单、隔离的 Electron 冒烟、Windows EXE 打包及历史记录核对。
 
 2026-12-02 G2 维护覆盖 #42–#44、#53–#62。离线 Electron 45 验证启动器五个页面和独立的桌面交互夹具。真实 SQLite worker 验证 999/1000 条会话、重开、登记失败及任务查询。Windows 工程、运行时与依赖检查见本次维护 PR。

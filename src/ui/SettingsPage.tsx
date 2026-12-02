@@ -10,7 +10,8 @@ import { MemoryControl } from './MemoryControl.js';
 
 /** Saves real launch preferences and native Java selections with conflict recovery. */
 export function SettingsPage({ enabled, rootsEnabled, downloadsEnabled, mirrorEnabled, groups }: { enabled: boolean; rootsEnabled: boolean; downloadsEnabled: boolean; mirrorEnabled?: boolean; groups?: ReactNode }) {
-  const { settings, refreshSettings } = useLauncher();
+  const { settings, roots, refreshSettings } = useLauncher();
+  const root = roots[0];
   const draft = useSettingsDraft(settings && { revision: settings.revision, value: { memoryMiB: settings.memoryMiB, isolationDefault: settings.isolationDefault } },
     { memoryMiB: 2048, isolationDefault: true }, (a, b) => a.memoryMiB === b.memoryMiB && a.isolationDefault === b.isolationDefault);
   const { memoryMiB: memory, isolationDefault: isolation } = draft.value;
@@ -27,7 +28,8 @@ export function SettingsPage({ enabled, rootsEnabled, downloadsEnabled, mirrorEn
     try { const result = await window.oucl.chooseJava(request.current); if (result.ok) { request.current = undefined; await refreshSettings(); } else { setError(result.error.messageKey); if (result.error.code !== 'TIMEOUT') request.current = undefined; } }
     catch { setError('unavailable'); } finally { setChoosing(false); }
   }
-  return <div className="settings-grid">{groups}<details className="settings-disclosure" open={!settings?.rootId}><summary>{MESSAGES.storageTitle}<span className="muted small">{settings?.rootId ? MESSAGES.rootReady : MESSAGES.chooseRootFirst}</span></summary><RootSettings enabled={rootsEnabled} /></details>
+  const rootStatus = !root ? MESSAGES.chooseRootFirst : root.available ? MESSAGES.rootReady : MESSAGES.rootOffline;
+  return <div className="settings-grid">{groups}<details className="settings-disclosure" open={!root?.available}><summary>{MESSAGES.storageTitle}<span className="muted small">{rootStatus}</span></summary><RootSettings enabled={rootsEnabled} /></details>
     <details className="settings-disclosure" open={!settings?.javaId}><summary>{MESSAGES.javaTitle}<span className="muted small">{settings?.javaId ? MESSAGES.javaConfigured : MESSAGES.javaNotConfigured}</span></summary><section className="panel"><div className="section-heading"><span className="section-number">02</span><h2>{MESSAGES.javaTitle}</h2></div>
       <p data-java-ready={Boolean(settings?.javaId)}>{settings?.javaId ? MESSAGES.javaConfigured : MESSAGES.javaNotConfigured}</p><p className="muted">{MESSAGES.uiJavaHint}</p>
       <button disabled={!enabled || choosing} onClick={() => { void choose(); }}>{choosing ? MESSAGES.javaChoosing : MESSAGES.javaChoose}</button></section></details>

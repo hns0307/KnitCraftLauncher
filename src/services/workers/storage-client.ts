@@ -268,10 +268,16 @@ export class StorageClient {
   async clear(): Promise<void> { await this.request({ kind: 'object:clear' }); }
   /** Reads the fixed data-directory registration, privately within the main process. */
   async readInstallation(): Promise<RecordEnvelope<Installation> | undefined> { return (await this.request({ kind: 'installation:get' })).installation; }
-  /** Registers once; migration/overwriting an existing data location is intentionally unavailable. */
+  /** Creates a new registration only when the profile has none. */
   async createInstallation(data: Installation): Promise<RecordEnvelope<Installation>> {
     const result = (await this.request({ kind: 'installation:set', data })).installation;
     if (!result) throw new WorkerError('INVALID_MESSAGE'); return result;
+  }
+  /** Changes only the location of the verified root at its observed revision. */
+  async relocateInstallation(expectedRevision: number, data: Installation): Promise<RecordEnvelope<Installation>> {
+    const result = (await this.request({ kind: 'installation:relocate', expectedRevision, data }, false, true)).installation;
+    if (!result) throw new WorkerError('INVALID_MESSAGE');
+    return result;
   }
   /** Reads the validated official catalog cache privately in the main process. */
   async readCatalog(): Promise<RecordEnvelope<CatalogCache> | undefined> { return (await this.request({ kind: 'catalog:get' })).catalog; }

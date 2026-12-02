@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, realpath, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, realpath, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { RootService } from '../src/services/roots/service.js';
@@ -59,7 +59,6 @@ test('directory cancellation changes no registration and leaks no selected local
 test('native-adapter selection persists once and survives a storage-worker restart', async () => fixture(async f => {
   const selected = await f.service.choose(async () => f.selected); assert.equal(selected.selection, 'chosen');
   assert.ok(!JSON.stringify(selected).includes(f.selected));
-  assert.equal((await readdir(f.selected)).length, 0);
   const stored = await f.client.readInstallation(); assert.ok(stored);
   await f.client.close(); f.client = await StorageClient.open(entry, f.metadata); f.service = new RootService(f.client, [f.metadata]);
   assert.equal((await f.service.list()).items[0]?.rootId, stored.data.rootId);
@@ -104,7 +103,52 @@ test('concurrent directory requests share one native selection and one stable re
 }));
 
 test('disconnected directory is retained and shown unavailable rather than silently replaced', async () => fixture(async f => {
-  await f.service.choose(async () => f.selected); await rmdir(f.selected);
+  await f.service.choose(async () => f.selected); await rename(f.selected, path.join(f.base, 'disconnected'));
   assert.equal((await f.service.list()).items[0]?.available, false);
   assert.ok(await f.client.readInstallation());
+}));
+
+test('portable relocation opens the picker only on demand and commits the original UUID once', async () => fixture(async f => {
+  const first = await f.service.ensureDefault(f.selected);
+  const original = await f.client.readInstallation(); assert.ok(original);
+  const moved = path.join(f.base, '移动后的游戏库');
+  await rename(f.selected, moved);
+  const other = path.join(f.base, 'another-library');
+  await mkdir(path.join(other, 'roots', trace), { recursive: true });
+  assert.deepEqual(await f.service.ensureDefault(moved), first);
+  assert.equal((await f.service.list()).items[0]?.available, false);
+  assert.deepEqual(await f.service.choose(async relocating => { assert.ok(relocating); return undefined; }, moved), { selection: 'cancelled' });
+  await assert.rejects(f.service.choose(async () => other, moved), { code: 'ROOT_MISMATCH' });
+  const alias = path.join(other, 'roots', original.data.rootId);
+  await symlink(path.join(moved, 'roots', original.data.rootId), alias, process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(f.service.choose(async () => other, moved), { code: 'ROOT_MISMATCH' });
+  assert.deepEqual(await readdir(other), ['roots']);
+  assert.deepEqual(await f.client.readInstallation(), original);
+  const busy = new RootService(f.client, [f.metadata], () => undefined);
+  await assert.rejects(busy.choose(async () => moved), { code: 'ROOT_BUSY' });
+  assert.deepEqual(await f.client.readInstallation(), original);
+
+  const selected = f.service.choose(async relocating => { assert.ok(relocating); return moved; }, f.selected);
+  assert.equal(f.service.choose(async () => other), selected);
+  assert.deepEqual(await selected, first);
+  const expected = { ...original, revision: original.revision + 1, data: { ...original.data, dataDirectory: await realpath(moved) } };
+  assert.deepEqual(await f.client.readInstallation(), expected);
+  assert.deepEqual(await f.service.choose(async () => { throw new Error('unexpected picker'); }), first);
+  await assert.rejects(f.client.relocateInstallation(original.revision, original.data), { code: 'REVISION_CONFLICT' });
+  await assert.rejects(f.client.relocateInstallation(expected.revision, { ...original.data, rootId: trace }), { code: 'REVISION_CONFLICT' });
+  await f.client.close(); f.client = await StorageClient.open(entry, f.metadata);
+  f.service = new RootService(f.client, [f.metadata]);
+  assert.deepEqual(await f.client.readInstallation(), expected);
+  assert.deepEqual((await f.service.list()).items, [{ rootId: original.data.rootId, label: '游戏目录 1', available: true }]);
+}));
+
+test('the original disk returning while the chooser is open preserves its registration', async () => fixture(async f => {
+  const chosen = await f.service.choose(async () => f.selected);
+  const original = await f.client.readInstallation();
+  const moved = path.join(f.base, 'moved');
+  await rename(f.selected, moved);
+  const other = path.join(f.base, 'unrelated'); await mkdir(other);
+  assert.deepEqual(await f.service.choose(async () => { await rename(moved, f.selected); return other; }), chosen);
+  assert.deepEqual(await f.client.readInstallation(), original);
+  assert.deepEqual(await readdir(other), []);
 }));
