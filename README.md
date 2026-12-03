@@ -4,10 +4,10 @@ KnitCraftLauncher 是 Minecraft Java 版桌面启动器，提供游戏下载、�
 
 ## 下载与首次启动
 
-1. Windows x64 便携版可按下方步骤构建，生成的 `KnitCraftLauncher-<版本>.exe` 放到有写入权限的目录后双击。
-2. 首次启动时保持联网，启动器会下载并校验 Electron 运行时。EXE 同级的 `KnitCraftLauncher.runtime/` 存放运行文件，`KnitCraftLauncher.games/` 是默认游戏目录。可在 **设置** 中查看当前游戏存放位置。
-3. 打开 **下载 → Minecraft**，选择游戏版本，在 **安装确认** 中设置实例名称并点击 **确认安装**。在下载页的 **任务记录** 查看进度。
-4. 回到 **首页**，新建或选择离线档案，选中已安装的实例并点击 **启动游戏**。缺少兼容的 Java 时，OUCL 会按需下载。离线档案适用于单机和允许离线模式的服务器。
+1. [下载标准版 0.5.0（Windows x64 便携版）](https://github.com/hns0307/KnitCraftLauncher/releases/download/v0.5.0/KnitCraftLauncher-0.5.0.exe)。[发行说明与 SHA-256 校验文件](https://github.com/hns0307/KnitCraftLauncher/releases/tag/v0.5.0)。把 EXE 放到一个有写入权限的独立文件夹，然后双击打开。不需要从源码构建。
+2. 首次启动时请保持联网。启动器会下载并校验 Electron 运行时。EXE 同级的 `KnitCraftLauncher.runtime/` 保存运行文件和启动器资料，`KnitCraftLauncher.games/` 是默认游戏目录。
+3. 在首页按引导创建或选择离线档案，然后打开 **下载 → Minecraft**，选择原版版本并确认安装。可在任务中心查看进度。
+4. 回到首页，选中刚安装的实例，点击 **启动游戏**。缺少兼容的 Java 时，启动器会按需下载。离线档案适用于单机和允许离线模式的服务器。
 
 ## 功能与使用条件
 
