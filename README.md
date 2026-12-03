@@ -6,7 +6,7 @@ KnitCraftLauncher 是 Minecraft Java 版桌面启动器，提供游戏下载、�
 
 1. [下载标准版 0.5.0（Windows x64 便携版）](https://github.com/hns0307/KnitCraftLauncher/releases/download/v0.5.0/KnitCraftLauncher-0.5.0.exe)。[发行说明与 SHA-256 校验文件](https://github.com/hns0307/KnitCraftLauncher/releases/tag/v0.5.0)。把 EXE 放到一个有写入权限的独立文件夹，然后双击打开。不需要从源码构建。
 2. 首次启动时请保持联网。启动器会下载并校验 Electron 运行时。EXE 同级的 `KnitCraftLauncher.runtime/` 保存运行文件和启动器资料，`KnitCraftLauncher.games/` 是默认游戏目录。
-3. 在首页按引导创建或选择离线档案，然后打开 **下载 → Minecraft**，选择原版版本并确认安装。可在任务中心查看进度。
+3. 在首页按引导创建或选择离线档案，然后打开 **下载 → Minecraft**。首次可选已实测的原版 **1.20.1**。在 **安装确认** 中填写实例名称并点击 **确认安装**，可在任务中心查看进度。
 4. 回到首页，选中刚安装的实例，点击 **启动游戏**。缺少兼容的 Java 时，启动器会按需下载。离线档案适用于单机和允许离线模式的服务器。
 
 ## 功能与使用条件
