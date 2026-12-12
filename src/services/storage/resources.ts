@@ -1,5 +1,5 @@
 import { exactObject, UUID_PATTERN } from '../../shared/contracts/handshake.js';
-import { isLibraryItem } from '../../shared/contracts/resources.js';
+import { isLibraryItem, RESOURCE_LIBRARY_LIMIT } from '../../shared/contracts/resources.js';
 import type { LibraryItem } from '../../shared/contracts/resources.js';
 import { definition } from '../objects/provenance.js';
 import { isModrinthFileUrl } from '../resources/modrinth.js';
@@ -11,7 +11,7 @@ export interface ResourceRecord extends LibraryItem { spec: DownloadSpec; object
 export interface ResourceLibrary { rootId: string; items: ResourceRecord[] }
 /** Fixed resource index is authoritative ownership metadata; URLs never enter public projections. */
 export function parseResourceLibrary(x: unknown): ResourceLibrary {
-  if (!exactObject(x, ['rootId', 'items']) || typeof x.rootId !== 'string' || !UUID_PATTERN.test(x.rootId) || !Array.isArray(x.items) || x.items.length > 512) throw new StorageError('INVALID_RECORD');
+  if (!exactObject(x, ['rootId', 'items']) || typeof x.rootId !== 'string' || !UUID_PATTERN.test(x.rootId) || !Array.isArray(x.items) || x.items.length > RESOURCE_LIBRARY_LIMIT) throw new StorageError('INVALID_RECORD');
   const items = x.items.map((item: unknown): ResourceRecord => {
     if (typeof item !== 'object' || item === null || Array.isArray(item)) throw new StorageError('INVALID_RECORD');
     const row = item as Record<string, unknown>; const { spec, object, ...summary } = row;

@@ -122,7 +122,12 @@ export async function verifyMaintenance() {
         ({ kind: query.kind, projectId: 'Project' + i, title: query.kind + (i + query.offset), author: 'Fixture', downloads: 0, description: '' })) });
     },
     addResourceToInstance: async input => { added.push(input); return success({ instanceId: input.instanceId }); },
-    downloadResource: async (_id, input) => { retries.push(input); return success({ taskId: crypto.randomUUID() }); },
+    downloadResource: async (requestId, input) => {
+      retries.push(input);
+      if (retries.length === 1) return { contractVersion: 1, requestId, ok: false,
+        error: { category: 'biz', code: 'UNAVAILABLE', messageKey: 'resourceLibraryFull', retryable: false, traceId: crypto.randomUUID() } };
+      return success({ taskId: crypto.randomUUID() });
+    },
   } satisfies Partial<LauncherBridge>;
   Object.defineProperty(window, 'oucl', { value: bridge });
   const react = createRoot(element('#root')); react.render(<App />);
@@ -206,8 +211,16 @@ export async function verifyMaintenance() {
       await click(m.resourceConfirmAttach); check(added[i]?.taskId === row.taskId && added[i]?.instanceId === instances[1]!.instanceId && added[i]?.expectedRevision === 7, 'Wrong published target');
       check(article.textContent?.includes(m.resourceAttached), 'No result');
     } else if (i === 2) {
+      check(article.textContent?.includes(m.resourceRetryPublication), 'No missing-file recovery guidance');
       await click(m.uiRetry); check(retries[0]?.fileId === row.fileId && retries[0]?.versionId === row.versionId && retries[0]?.projectId === row.projectId, 'Retry payload changed');
-    } else check(![...article.querySelectorAll('button')].some(b => b.textContent === m.uiRetry), 'Uncertain publication allowed');
+      await until(() => document.body.textContent?.includes(m.resourceLibraryFull), 'Missing resource capacity guidance');
+      check(!document.querySelector('.error-banner button'), 'Full library offered a blind retry');
+      await click(m.uiRetry);
+      await until(() => retries.length === 2 && !document.body.textContent?.includes(m.resourceLibraryFull), 'Resource capacity error did not clear');
+    } else {
+      check(article.textContent?.includes(m.resourceCheckPublication) && article.textContent.includes(row.taskId), 'No task-specific recovery guidance');
+      check(![...article.querySelectorAll('button')].some(b => b.textContent === m.uiRetry), 'Uncertain publication allowed');
+    }
   }
   react.unmount();
 }
