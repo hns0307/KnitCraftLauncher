@@ -55,6 +55,28 @@ G0、G1、G2 的适用条件以根规则的[审批门禁](../../AGENTS.md#2-审�
 
 `engineering-checks` 在拉取请求、`main` 更新和手动触发时运行。Windows 的 `checks` 作业执行 `pnpm check`，`windows-runtime` 作业验证 Bootstrap、Electron、存储夹具和 `pnpm package:exe`，`dependency-audit` 作业检查高危漏洞及 Windows 已安装依赖的许可证。三个作业独立报告结果。 [CI 工作流](../../.github/workflows/ci.yml)
 
+### Linux 工程检查
+
+在 Linux x64 上使用 [package.json](../../package.json) 指定的 Node.js 和 pnpm，从 Git 根目录运行以下命令。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm check
+```
+
+`pnpm check` 依次执行类型检查、Lint、带核心覆盖率门槛的 `pnpm test` 和构建。Linux 会执行纯逻辑、SQLite 与 worker、资源下载、Mod 准备和事务等本地用例。[安装夹具](../../tests/helpers/installation.ts)向存储提交合法的 Windows 格式记录，在非 Windows 上仅将服务读取到的目录映射到本次测试的临时目录。生产路径校验保持不变。
+
+[平台条件](../../tests/helpers/platform.ts)按用例区分真实 Windows 盘符布局、Windows 文件所有权保护和 Windows x64 原生分发组件。跳过项在测试输出中附有原因。安装落盘、目录搬迁、原生文件操作和 EXE 的结论以 Windows 验证为准。
+
+测试失败后根据输出中的文件与用例名称，在 `pnpm test` 已生成的 `.test-build` 中单独复跑。例如，以下命令分别验证初始化异常后的清理，以及无需实际安装目录的 Java 兼容性检查。测试进程应在关闭 worker 后自行退出。
+
+```sh
+node --test .test-build/tests/installation-fixture.test.js
+node --test --test-name-pattern="installer refuses Minecraft" .test-build/tests/installer.test.js
+```
+
+### Windows 验证与交付
+
 Windows 原生分发测试要求固定 NTFS 卷。CI 通过 `OUCL_NATIVE_TEST_ROOT` 指定这组夹具的目录。当仓库位于 ReFS 时，夹具使用用户本地应用目录所在的固定 NTFS 卷。本地开发也可以设置这个变量。
 
 记录环境、文件快照或提交、输入、真实命令/步骤、预期与实际结果；使用 TASK_PLAN §6 模板。没有运行、只有mock或缺生产条件的能力不标生产通过。执行交付与用户验收分开，Codex 不替用户签署验收。

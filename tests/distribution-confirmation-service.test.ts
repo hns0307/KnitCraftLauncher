@@ -5,8 +5,8 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { DistributionConfirmationPorts } from '../src/services/distribution/confirmation.js';
 import { confirmationFixture } from './helpers/distribution-confirmation-fixture.js';
+import { nativeDistribution as WINDOWS } from './helpers/platform.js';
 
-const WINDOWS = { skip: process.platform !== 'win32' || process.arch !== 'x64' };
 type Fixture = Awaited<ReturnType<typeof confirmationFixture>>;
 function admissionPorts(f: Fixture, overrides: Partial<DistributionConfirmationPorts['admissions']> = {}): DistributionConfirmationPorts['admissions'] {
   return { readByRequest: id => f.admissions.readByRequest(id), readByProposal: id => f.admissions.readByProposal(id),

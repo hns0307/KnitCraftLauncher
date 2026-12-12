@@ -8,8 +8,8 @@ import { canonicalDistributionReleasePayload } from '../src/core/distribution/re
 import { DistributionStore } from '../src/services/distribution/store.js';
 import type { AdmissionIntent } from '../src/services/distribution/admission-record.js';
 import { transactionDigest, transactionReceipt } from '../src/services/distribution/transaction-record.js';
+import { windowsOwner as windows } from './helpers/platform.js';
 
-const windows = { skip: process.platform !== 'win32' };
 async function directory(): Promise<string> {
   const root = path.resolve(process.env.OUCL_TEST_ROOT ?? 'tmp/distribution-admission-tests');
   await mkdir(root, { recursive: true }); return mkdtemp(path.join(root, 'admission-'));

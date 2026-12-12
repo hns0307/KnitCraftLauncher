@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { StorageClient } from '../src/services/workers/storage-client.js';
 import { WorkerError } from '../src/services/workers/protocol.js';
@@ -12,6 +9,7 @@ import { InstallerAdapter } from '../src/ipc/installer-adapter.js';
 import { handleMods, modDispatcher } from '../src/ipc/mods.js';
 import type { ModInventory } from '../src/services/mods/inventory.js';
 import type { ModInspectionService } from '../src/services/mods/inspection.js';
+import { installationFixture } from './helpers/installation.js';
 const entry = new URL('../src/services/workers/entry.js', import.meta.url);
 const rootId = '00000000-0000-4000-8000-000000000001'; const instanceId = '00000000-0000-4000-8000-000000000002';
 const input = { instanceId, expectedRevision: 1 };
@@ -20,11 +18,8 @@ const inspection: Pick<ModInspectionService, 'check'> = { check: async (_id, _re
   for (const stage of ['local', 'platform', 'rechecking', 'completed'] as const) { if (signal?.aborted) throw new ModInventoryError('CANCELLED'); await progress?.(stage); }
   return { inventory: inventory(), platform: { state: 'satisfied', files: [], issues: [] }, platformFailures: [] };
 } };
-async function fixture(): Promise<{ directory: string; storage: StorageClient }> {
-  const workspace = await mkdtemp(path.join(tmpdir(), 'oucl-mod-tasks-')); const directory = path.join(workspace, 'metadata');
-  const games = path.join(workspace, 'games'); await mkdir(directory); await mkdir(games);
-  const storage = await StorageClient.open(entry, directory);
-  await storage.createInstallation({ rootId, dataDirectory: games });
+async function fixture(t: TestContext): Promise<{ directory: string; storage: StorageClient }> {
+  const { metadata: directory, storage } = await installationFixture(t, entry, rootId, 'oucl-mod-tasks-');
   await storage.writeInstances(0, { items: [{ instanceId, rootId, taskId: randomUUID(), revision: 1, mcVersionId: '1.20.1', displayName: 'Test', isolation: 'on', state: 'ready' }] });
   return { directory, storage };
 }
@@ -37,8 +32,8 @@ async function done(service: ModTaskService, taskId: string): Promise<string> {
   }
 }
 
-test('public Mod admission shares task listing, reconnect snapshots and joined cancellation', async () => {
-  const { storage } = await fixture(); let entered!: () => void;
+test('public Mod admission shares task listing, reconnect snapshots and joined cancellation', async t => {
+  const { storage } = await fixture(t); let entered!: () => void;
   const scanning = new Promise<void>(resolve => { entered = resolve; });
   const service = new ModTaskService(storage, { scan: async (_id, _revision, signal) => {
     entered(); await new Promise<void>(resolve => { if (signal?.aborted) resolve(); else signal?.addEventListener('abort', () => { resolve(); }, { once: true }); });
@@ -63,8 +58,8 @@ test('public Mod admission shares task listing, reconnect snapshots and joined c
     assert.deepEqual(await service.report(taskId), { report: null, errorCode: 'CANCELLED' });
   } finally { adapter.close(); await service.close(); await storage.close(); }
 });
-test('Mod tasks are durable/idempotent, immutable reports reconnect and completed work is not repeated', async () => {
-  const { directory, storage } = await fixture(); let scans = 0;
+test('Mod tasks are durable/idempotent, immutable reports reconnect and completed work is not repeated', async t => {
+  const { directory, storage } = await fixture(t); let scans = 0;
   const service = new ModTaskService(storage, { scan: async () => { scans++; return inventory(); } }, inspection);
   const requestId = randomUUID(); let taskId!: string;
   try {
@@ -87,8 +82,8 @@ test('Mod tasks are durable/idempotent, immutable reports reconnect and complete
     assert.equal((await restored.start(requestId, 'list', input)).taskId, taskId);
   } finally { await restored.close(); await reopened.close(); }
 });
-test('Mod task cancellation joins the active read, enforces one scan and survives restart without replay', async () => {
-  const { directory, storage } = await fixture(); let started!: () => void; let exited = false;
+test('Mod task cancellation joins the active read, enforces one scan and survives restart without replay', async t => {
+  const { directory, storage } = await fixture(t); let started!: () => void; let exited = false;
   const began = new Promise<void>(resolve => { started = resolve; });
   const service = new ModTaskService(storage, { scan: async (_id, _revision, signal) => {
     started(); try { return await new Promise<ModInventory>((_resolve, reject) => {
@@ -106,8 +101,8 @@ test('Mod task cancellation joins the active read, enforces one scan and survive
   try { await restored.initialize(); assert.equal((await restored.get(rootId, taskId))!.snapshot.state, 'cancelled'); }
   finally { await restored.close(); await reopened.close(); }
 });
-test('validation and read failures stay controlled and never publish a report', async () => {
-  const { storage } = await fixture(); const service = new ModTaskService(storage, { scan: async () => { throw new ModInventoryError('FILES_CHANGED'); } }, inspection);
+test('validation and read failures stay controlled and never publish a report', async t => {
+  const { storage } = await fixture(t); const service = new ModTaskService(storage, { scan: async () => { throw new ModInventoryError('FILES_CHANGED'); } }, inspection);
   try {
     await assert.rejects(service.start('invalid', 'list', input), { code: 'INVALID_ARGUMENT' });
     await assert.rejects(service.start(randomUUID(), 'list', { ...input, expectedRevision: 2 }), { code: 'REVISION_CONFLICT' });
@@ -117,8 +112,8 @@ test('validation and read failures stay controlled and never publish a report', 
     assert.equal(await storage.readModReport(task.taskId), undefined);
   } finally { await service.close(); await storage.close(); }
 });
-test('a lost report acknowledgement recovers the actual JSON commit without rescanning or overwriting it', async () => {
-  const { directory, storage } = await fixture(); const write = storage.writeModReport.bind(storage);
+test('a lost report acknowledgement recovers the actual JSON commit without rescanning or overwriting it', async t => {
+  const { directory, storage } = await fixture(t); const write = storage.writeModReport.bind(storage);
   storage.writeModReport = async (id, data) => { await write(id, data); throw new WorkerError('TIMEOUT'); };
   const service = new ModTaskService(storage, { scan: async () => inventory() }, inspection); let taskId!: string;
   try {
@@ -132,8 +127,8 @@ test('a lost report acknowledgement recovers the actual JSON commit without resc
   } finally { await restored.close(); await reopened.close(); }
 });
 
-test('failed task state waits for the durable reason instead of racing its report reader', async () => {
-  const { storage } = await fixture(); const write = storage.writeModJobs.bind(storage);
+test('failed task state waits for the durable reason instead of racing its report reader', async t => {
+  const { storage } = await fixture(t); const write = storage.writeModJobs.bind(storage);
   let publishing!: () => void; let release!: () => void;
   const began = new Promise<void>(resolve => { publishing = resolve; }); const gate = new Promise<void>(resolve => { release = resolve; });
   storage.writeModJobs = async (revision, data) => {
@@ -148,8 +143,8 @@ test('failed task state waits for the durable reason instead of racing its repor
   } finally { release(); await service.close(); await storage.close(); }
 });
 
-test('a lost final task acknowledgement reconciles completed SQL and JSON without false recovery or duplicate reports', async () => {
-  const { storage } = await fixture(); const update = storage.update.bind(storage);
+test('a lost final task acknowledgement reconciles completed SQL and JSON without false recovery or duplicate reports', async t => {
+  const { storage } = await fixture(t); const update = storage.update.bind(storage);
   storage.update = async (root, id, revision, execution) => {
     const saved = await update(root, id, revision, execution);
     if (execution.state === 'completed') throw new WorkerError('TIMEOUT'); return saved;

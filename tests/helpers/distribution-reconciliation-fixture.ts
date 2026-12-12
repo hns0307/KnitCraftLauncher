@@ -1,5 +1,7 @@
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
-import { mkdir, mkdtemp } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
+import type { TestContext } from 'node:test';
+import { temporaryDirectory } from './installation.js';
 import path from 'node:path';
 import { canonicalDistributionPayload } from '../../src/core/distribution/manifest.js';
 import { canonicalDistributionReleasePayload } from '../../src/core/distribution/release.js';
@@ -14,9 +16,12 @@ import { StorageClient } from '../../src/services/workers/storage-client.js';
 import { createHash } from 'node:crypto';
 
 /** Private synthetic authority and two real SQLite owners; no remote request or game mutation. */
-export async function reconciliationFixture() {
+export async function reconciliationFixture(t: TestContext) {
+  const cleanup = new AsyncDisposableStack();
+  const close = () => cleanup.disposeAsync();
+  t.after(close);
   const base = path.resolve(process.env.OUCL_TEST_ROOT ?? 'tmp/reconciliation-20261117-b');
-  await mkdir(base, { recursive: true }); const directory = await mkdtemp(path.join(base, 'case-'));
+  await mkdir(base, { recursive: true }); const directory = await temporaryDirectory(cleanup, 'case-', base);
   const rootId = randomUUID(); const recordsDirectory = path.join(directory, 'records');
   await mkdir(recordsDirectory); await mkdir(path.join(directory, 'authority'));
   const records = await RecordStore.open(recordsDirectory);
@@ -24,7 +29,9 @@ export async function reconciliationFixture() {
     await records.recover(); await records.write('installation', 0, { rootId, dataDirectory: recordsDirectory }, parseInstallation);
   } finally { await records.close(); }
   const client = await StorageClient.open(new URL('../../src/services/workers/entry.js', import.meta.url), recordsDirectory);
+  cleanup.defer(() => client.close());
   const store = await DistributionStore.open(path.join(directory, 'authority'));
+  cleanup.defer(() => store.close());
   try {
     const manifest = { formatVersion: 1 as const, packageId: 'synthetic-club', packageVersion: '1',
       target: { minecraft: '1.20.1', javaMajor: 17 as const, loader: 'vanilla' as const, loaderVersion: null }, operations: [] };
@@ -51,6 +58,6 @@ export async function reconciliationFixture() {
       readProjections: owner => client.readDistributionTaskProjections(owner),
       project: (owner, proposal, digest, task) => client.projectDistributionTask(owner, proposal, digest, task) };
     return { rootId, directory, store, client, intent, ports, digest: transactionDigest,
-      close: async () => { await client.close(); await store.close(); } };
-  } catch (error) { await client.close(); await store.close(); throw error; }
+      close };
+  } catch (error) { await close(); throw error; }
 }

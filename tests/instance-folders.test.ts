@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { InstanceFolderService } from '../src/services/install/instance-folders.js';
@@ -11,6 +10,8 @@ import { aliasAssetViews } from '../src/core/install/plan.js';
 import { modReadyInstance } from './fixtures/mod-ready-instance.js';
 import type { InstanceRecord } from '../src/services/storage/instance-records.js';
 import { instanceFolderFailure, isInstanceFolderRequest, isInstanceFolderResult } from '../src/shared/contracts/instance-folders.js';
+import { windowsInstallation } from './helpers/platform.js';
+import { temporaryDirectory } from './helpers/installation.js';
 
 const rootId = '00000000-0000-4000-8000-000000000001'; const instanceId = '00000000-0000-4000-8000-000000000002';
 test('new inherited layouts distinguish metadata for the same client while old receipts retain the original location', () => {
@@ -46,21 +47,19 @@ test('instance folder contract accepts only opaque identity and fixed folder key
   assert.ok(isInstanceFolderResult(instanceFolderFailure(requestId, 'NEEDS_RECOVERY', randomUUID()), requestId));
 });
 
-for (const isolation of ['on', 'off'] as const) test(`folder resolver uses the actual ${isolation === 'on' ? 'isolated' : 'shared'} game directory`, async () => {
-  const dataDirectory = await mkdtemp(path.join(tmpdir(), 'oucl-instance-folder-')); const value = record(isolation);
+for (const isolation of ['on', 'off'] as const) test(`folder resolver uses the actual ${isolation === 'on' ? 'isolated' : 'shared'} game directory`, windowsInstallation, async t => {
+  const dataDirectory = await temporaryDirectory(t, 'oucl-instance-folder-'); const value = record(isolation);
   const game = path.join(dataDirectory, 'roots', rootId, '.minecraft'); const expectedBase = isolation === 'on' ? path.join(game, 'versions', instanceId) : game;
   await mkdir(expectedBase, { recursive: true });
   const service = new InstanceFolderService({ async readInstallation() { return { schemaVersion: 1 as const, revision: 1, data: { rootId, dataDirectory } }; }, async readInstance() { return { schemaVersion: 1 as const, revision: 1, data: value }; } });
-  try { assert.equal(await service.resolve(instanceId, 'game'), await import('node:fs/promises').then(fs => fs.realpath(expectedBase)));
-    assert.equal(path.dirname(await service.resolve(instanceId, 'mods')), await import('node:fs/promises').then(fs => fs.realpath(expectedBase)));
-  } finally { await rm(dataDirectory, { recursive: true, force: true }); }
+  assert.equal(await service.resolve(instanceId, 'game'), await import('node:fs/promises').then(fs => fs.realpath(expectedBase)));
+  assert.equal(path.dirname(await service.resolve(instanceId, 'mods')), await import('node:fs/promises').then(fs => fs.realpath(expectedBase)));
 });
 
-test('folder resolver rejects a linked allowlisted directory that escapes the instance', async () => {
-  const dataDirectory = await mkdtemp(path.join(tmpdir(), 'oucl-instance-folder-link-')); const outside = await mkdtemp(path.join(tmpdir(), 'oucl-instance-folder-outside-')); const value = record('on');
+test('folder resolver rejects a linked allowlisted directory that escapes the instance', windowsInstallation, async t => {
+  const dataDirectory = await temporaryDirectory(t, 'oucl-instance-folder-link-'); const outside = await temporaryDirectory(t, 'oucl-instance-folder-outside-'); const value = record('on');
   const game = path.join(dataDirectory, 'roots', rootId, '.minecraft', 'versions', instanceId); await mkdir(game, { recursive: true });
   await symlink(outside, path.join(game, 'mods'), process.platform === 'win32' ? 'junction' : 'dir');
   const service = new InstanceFolderService({ async readInstallation() { return { schemaVersion: 1 as const, revision: 1, data: { rootId, dataDirectory } }; }, async readInstance() { return { schemaVersion: 1 as const, revision: 1, data: value }; } });
-  try { await assert.rejects(service.resolve(instanceId, 'mods'), { code: 'NEEDS_RECOVERY' }); }
-  finally { await rm(dataDirectory, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }); }
+  await assert.rejects(service.resolve(instanceId, 'mods'), { code: 'NEEDS_RECOVERY' });
 });

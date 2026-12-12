@@ -1,9 +1,8 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { tmpdir } from 'node:os';
 import { ModrinthClient } from '../src/services/resources/modrinth.js';
 import { ResourceService } from '../src/services/resources/service.js';
 import { StorageClient } from '../src/services/workers/storage-client.js';
@@ -18,6 +17,8 @@ import { isResourcePayload, isResourceResult, ResourceContractError } from '../s
 import type { ResourceDispatcher, ResourceChannel } from '../src/shared/contracts/resources.js';
 import { handleResources } from '../src/ipc/resources.js';
 import type { DownloadSpec, TransferOptions } from '../src/services/download/types.js';
+import { windowsInstallation } from './helpers/platform.js';
+import { installationFixture } from './helpers/installation.js';
 
 const projectId = 'abcdefgh'; const versionId = '1234ABCD'; const bytes = Buffer.from('trusted fixture');
 const fileId = createHash('sha1').update(bytes).digest('hex');
@@ -66,11 +67,9 @@ test('resource IPC validates sender, correlation, bounded filters and strict DTO
 });
 
 const entry = new URL('../src/services/workers/entry.js', import.meta.url);
-async function fixture(work: (storage: StorageClient, root: string, metadata: string) => Promise<void>): Promise<void> {
-  const root = await mkdtemp(path.join(tmpdir(), 'oucl-resource-test-')); const metadata = path.join(root, 'metadata'); const games = path.join(root, 'games'); await mkdir(metadata); await mkdir(games);
-  const storage = await StorageClient.open(entry, metadata);
-  try { await storage.createInstallation({ rootId: projectRoot, dataDirectory: games }); await work(storage, root, metadata); }
-  finally { await storage.close(); assert.ok(path.basename(root).startsWith('oucl-resource-test-')); await rm(root, { recursive: true, force: true }); }
+async function fixture(t: TestContext, work: (storage: StorageClient, root: string, reopen: () => Promise<StorageClient>) => Promise<void>): Promise<void> {
+  const { storage, base, openStorage } = await installationFixture(t, entry, projectRoot, 'oucl-resource-test-');
+  await work(storage, base, openStorage);
 }
 const projectRoot = '00000000-0000-4000-8000-000000000001';
 async function settled(service: ResourceService, id: string): Promise<string> {
@@ -78,7 +77,7 @@ async function settled(service: ResourceService, id: string): Promise<string> {
   while (Date.now() < deadline) { const result = await service.get(projectRoot, id); if (result && ['completed', 'failed', 'cancelled', 'needsRecovery'].includes(result.snapshot.state)) return result.snapshot.state; await new Promise(r => setTimeout(r, 10)); }
   throw new Error('RESOURCE_TASK_TIMEOUT');
 }
-test('download acceptance deduplicates, tasks publish only verified resources and survive worker reopen', async () => fixture(async (storage, _root, metadata) => {
+test('download acceptance deduplicates, tasks publish only verified resources and survive worker reopen', async t => fixture(t, async (storage, _root, reopen) => {
   let writes = 0;
   const effects = { transferResource: async (spec: DownloadSpec, _id: string, options: TransferOptions) => { options.onProgress?.(spec.expected.size, spec.expected.size); return { digest: 'a'.repeat(64), sourceKey: 'b'.repeat(64), size: spec.expected.size }; }, materializeResource: async () => { writes++; } };
   const service = new ResourceService(storage, effects, client()); const request = randomUUID();
@@ -87,17 +86,17 @@ test('download acceptance deduplicates, tasks publish only verified resources an
   assert.equal(JSON.stringify(await service.library()).includes('https://'), false);
   await assert.rejects(service.get(randomUUID(), accepted.taskId), { code: 'NEEDS_RECOVERY' });
   await service.close(); await storage.close();
-  const reopened = await StorageClient.open(entry, metadata);
+  const reopened = await reopen();
   try { const next = new ResourceService(reopened, effects, client()); await next.initialize(); assert.equal((await next.library()).items[0]?.fileId, fileId); assert.equal((await next.list(projectRoot))[0]?.state, 'completed'); await next.close(); }
   finally { await reopened.close(); }
 }));
-test('hash failures never publish resources and an explicit retry can complete from shared bytes', async () => fixture(async storage => {
+test('hash failures never publish resources and an explicit retry can complete from shared bytes', async t => fixture(t, async storage => {
   let failing = true; let writes = 0;
   const service = new ResourceService(storage, { transferResource: async spec => { if (failing) throw new DownloadError('HASH_MISMATCH'); return { digest: 'a'.repeat(64), sourceKey: 'b'.repeat(64), size: spec.expected.size }; }, materializeResource: async () => { writes++; } }, client());
   const first = await service.download(randomUUID(), input); assert.equal(await settled(service, first.taskId), 'failed'); assert.equal(writes, 0); assert.equal((await service.library()).items[0]?.downloaded, false);
   failing = false; const retry = await service.download(randomUUID(), input); assert.notEqual(retry.taskId, first.taskId); assert.equal(await settled(service, retry.taskId), 'completed'); assert.equal(writes, 1); await service.close();
 }));
-test('resource cancellation waits for transfer cleanup, and interrupted ownership remains visible', async () => fixture(async storage => {
+test('resource cancellation waits for transfer cleanup, and interrupted ownership remains visible', async t => fixture(t, async storage => {
   let cleaned = false;
   const service = new ResourceService(storage, { transferResource: async (_spec, _id, options) => {
     await new Promise<void>(resolve => { if (options.signal?.aborted) resolve(); else options.signal?.addEventListener('abort', () => { resolve(); }, { once: true }); });
@@ -111,7 +110,7 @@ test('resource cancellation waits for transfer cleanup, and interrupted ownershi
   await recovered.initialize(); assert.equal((await recovered.get(projectRoot, task.taskId))?.snapshot.state, 'needsRecovery'); await recovered.close();
 }));
 
-test('resource failures persist the distinct disk, network, rate and digest error codes after reopening', async () => fixture(async (storage, _root, metadata) => {
+test('resource failures persist the distinct disk, network, rate and digest error codes after reopening', async t => fixture(t, async (storage, _root, reopen) => {
   const codes = ['DISK_FULL', 'DISK_PERMISSION', 'NETWORK_FAILED', 'RETRY_LATER', 'HASH_MISMATCH'] as const;
   let index = 0;
   const effects = { transferResource: async () => { throw new DownloadError(codes[index]!); }, materializeResource: async () => {} };
@@ -123,18 +122,18 @@ test('resource failures persist the distinct disk, network, rate and digest erro
     index++;
   }
   await service.close(); await storage.close();
-  const reopened = await StorageClient.open(entry, metadata); const next = new ResourceService(reopened, effects, client());
+  const reopened = await reopen(); const next = new ResourceService(reopened, effects, client());
   try { await next.initialize(); assert.deepEqual((await next.library()).items.map(item => item.errorCode), codes); }
   finally { await next.close(); await reopened.close(); }
 }));
 
-test('an interrupted download retries the original file only when the private publication location is empty', async () => fixture(async (storage, root, metadata) => {
+test('an interrupted download retries the original file only when the private publication location is empty', async t => fixture(t, async (storage, root, reopen) => {
   const selected = await client().select(input);
   const previous = await storage.accept(projectRoot, randomUUID(), 'download', 'd'.repeat(64));
   await storage.writeResources(0, { rootId: projectRoot, items: [{ ...input, taskId: previous.taskId, kind: 'mod', title: 'Interrupted',
     versionName: '1', filename: selected.filename, size: bytes.length, downloaded: false, spec: selected.spec }] });
   await storage.close();
-  const reopened = await StorageClient.open(entry, metadata); let published = 0;
+  const reopened = await reopen(); let published = 0;
   const next = new ResourceService(reopened, { transferResource: async () => ({ digest: 'a'.repeat(64), sourceKey: 'b'.repeat(64), size: bytes.length }),
     materializeResource: async () => { published++; } }, client());
   try {
@@ -150,7 +149,7 @@ test('an interrupted download retries the original file only when the private pu
   } finally { await next.close(); await reopened.close(); }
 }));
 
-test('verified library ZIPs reach only the chosen isolated instance and the source remains reusable', async () => fixture(async (storage, root) => {
+test('verified library ZIPs reach only the chosen isolated instance and the source remains reusable', windowsInstallation, async t => fixture(t, async (storage, root) => {
   const dataDirectory = path.join(root, 'games'); const instanceId = randomUUID();
   const instance = modReadyInstance(projectRoot, instanceId);
   const indexBody = instance.metadata!.assetIndexBody;

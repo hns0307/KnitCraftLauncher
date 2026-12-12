@@ -8,8 +8,8 @@ import { DistributionTaskSettlementService } from '../src/services/distribution/
 import { DistributionExecutionRunner } from '../src/services/distribution/runner.js';
 import { admittedExecutionFixture } from './helpers/distribution-admitted-execution-fixture.js';
 import { modReadyInstance } from './fixtures/mod-ready-instance.js';
+import { nativeDistribution as WINDOWS } from './helpers/platform.js';
 
-const WINDOWS = { skip: process.platform !== 'win32' || process.arch !== 'x64' };
 type Ports = ConstructorParameters<typeof DistributionTaskViewProvider>[1];
 function gate() {
   let enter!: () => void; let release!: () => void;

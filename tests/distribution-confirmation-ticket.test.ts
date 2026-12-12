@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { localDomainFixture } from './helpers/distribution-local-domain-fixture.js';
+import { nativeDistribution as WINDOWS } from './helpers/platform.js';
 
-const WINDOWS = { skip: process.platform !== 'win32' || process.arch !== 'x64' };
 async function prepared() {
   const f = await localDomainFixture();
   try {

@@ -3,8 +3,8 @@ import test from 'node:test';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { admittedExecutionFixture } from './helpers/distribution-admitted-execution-fixture.js';
+import { nativeDistribution as WINDOWS } from './helpers/platform.js';
 
-const WINDOWS = { skip: process.platform !== 'win32' || process.arch !== 'x64' };
 type Fixture = Awaited<ReturnType<typeof admittedExecutionFixture>>;
 async function noPublication(v: Fixture) {
   assert.equal(await v.f.store.journals.read(v.plan.txId), undefined);

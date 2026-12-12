@@ -17,8 +17,8 @@ import { SimulatedDistributionCrash, transactionDigest } from '../src/services/d
 import type { DistributionPlan } from '../src/services/distribution/transaction-record.js';
 import { hasCode } from '../src/services/storage/files.js';
 import { nativeFixtureRoot } from './helpers/distribution-native-root.js';
+import { nativeDistribution as WINDOWS } from './helpers/platform.js';
 
-const WINDOWS = { skip: process.platform !== 'win32' || process.arch !== 'x64' };
 const NOW = 1794873600000;
 const CONTENT = 'synthetic-native-authority-content';
 const SOURCE_ROOT = process.env.OUCL_SOURCE_ROOT ?? process.cwd();

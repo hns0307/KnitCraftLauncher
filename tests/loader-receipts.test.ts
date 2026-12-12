@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -13,11 +11,12 @@ import { LoaderService } from '../src/services/loaders/service.js';
 import { handleLoaders } from '../src/ipc/loaders.js';
 import { isLoaderResult } from '../src/shared/contracts/loaders.js';
 import { WorkerError, parseStorageRequest } from '../src/services/workers/protocol.js';
+import { temporaryDirectory, METADATA_ONLY_DIRECTORY } from './helpers/installation.js';
 const entry = new URL('../src/services/workers/entry.js', import.meta.url);
 const digest = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-test('read-only worker receipt lookup does not admit work, change state or cross request ownership', async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), 'oucl-loader-receipts-')); let storage = await StorageClient.open(entry, directory);
+test('read-only worker receipt lookup does not admit work, change state or cross request ownership', async t => {
+  const directory = await temporaryDirectory(t, 'oucl-loader-receipts-'); let storage = await StorageClient.open(entry, directory);
   const root = randomUUID(); const request = randomUUID(); const hash = 'a'.repeat(64);
   try {
     assert.equal(await storage.findAccepted(root, request, 'install', hash), undefined);
@@ -34,9 +33,8 @@ test('read-only worker receipt lookup does not admit work, change state or cross
     assert.equal((await storage.findAccepted(root, request, 'install', hash))?.taskId, accepted.taskId);
   } finally { await storage.close(); }
 });
-test('all four loader receipts survive restart and offline catalog without new task or metadata effects', async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), 'oucl-loader-replay-')); const metadata = path.join(directory, 'metadata');
-  await mkdir(metadata); const games = path.join(directory, 'games'); await mkdir(games);
+test('all four loader receipts survive restart and offline catalog without new task or metadata effects', async t => {
+  const metadata = await temporaryDirectory(t, 'oucl-loader-replay-');
   let storage = await StorageClient.open(entry, metadata); const rootId = randomUUID();
   const rows = (['fabric', 'quilt', 'forge', 'neoforge'] as const).map(kind => ({ requestId: randomUUID(), input: {
     rootId, mcVersionId: kind === 'neoforge' ? '1.21.1' : '1.20.1', displayName: kind, isolation: 'on' as const,
@@ -44,7 +42,7 @@ test('all four loader receipts survive restart and offline catalog without new t
   } }));
   const accepted = new Map<string, string>();
   try {
-    await storage.createInstallation({ rootId, dataDirectory: games });
+    await storage.createInstallation({ rootId, dataDirectory: METADATA_ONLY_DIRECTORY });
     for (const row of rows) accepted.set(row.requestId, (await storage.accept(rootId, row.requestId, 'install', digest(row.input))).taskId);
     await storage.close(); storage = await StorageClient.open(entry, metadata);
     const reader = { read: async (): Promise<never> => { throw new Error('UNEXPECTED_EXTERNAL_READ'); } };

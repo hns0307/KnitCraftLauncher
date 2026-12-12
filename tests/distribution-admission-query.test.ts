@@ -9,8 +9,8 @@ import { DistributionStore } from '../src/services/distribution/store.js';
 import type { AdmissionIntent, AdmissionRecord } from '../src/services/distribution/admission-record.js';
 import { MAX_ADMISSION_TOTAL_BYTES, parseAdmissionRecord } from '../src/services/distribution/admission-record.js';
 import { transactionDigest } from '../src/services/distribution/transaction-record.js';
+import { windowsOwner as windows } from './helpers/platform.js';
 
-const windows = { skip: process.platform !== 'win32' };
 async function fixture() {
   const temporary = path.resolve(process.env.OUCL_TEST_ROOT ?? 'tmp/distribution-admission-query-tests');
   await mkdir(temporary, { recursive: true }); const root = await mkdtemp(path.join(temporary, 'query-'));

@@ -1,22 +1,20 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import test, { type TestContext } from 'node:test';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { ModLibraryReader } from '../src/services/mods/library.js';
 import { ModArchiveReader } from '../src/services/workers/mod-archive-reader.js';
-import { StorageClient } from '../src/services/workers/storage-client.js';
 import { sourceKey } from '../src/services/objects/provenance.js';
 import type { ResourceRecord } from '../src/services/storage/resources.js';
 import type { PlatformModVersion } from '../src/core/mods/platform.js';
 import { modZip } from './fixtures/mod-zip.js';
+import { installationFixture } from './helpers/installation.js';
 const entry = new URL('../src/services/workers/entry.js', import.meta.url);
 const projectId = 'RootProj'; const versionId = 'RootVer1';
-async function fixture() {
-  const directory = await mkdtemp(path.join(tmpdir(), 'oucl-mod-library-')); const games = path.join(directory, 'games'); await mkdir(games);
-  const metadata = path.join(directory, 'metadata'); await mkdir(metadata); const storage = await StorageClient.open(entry, metadata);
-  const rootId = randomUUID(); await storage.createInstallation({ rootId, dataDirectory: games });
+async function fixture(t: TestContext) {
+  const rootId = randomUUID();
+  const { games, storage } = await installationFixture(t, entry, rootId, 'oucl-mod-library-');
   const bytes = modZip([['fabric.mod.json', JSON.stringify({ schemaVersion: 1, id: 'actual_mod', version: '1.2.3' })]]);
   const sha1 = createHash('sha1').update(bytes).digest('hex'); const sha256 = createHash('sha256').update(bytes).digest('hex'); const sha512 = createHash('sha512').update(bytes).digest('hex');
   const spec = { url: `https://cdn.modrinth.com/data/${projectId}/versions/${versionId}/actual.jar`,
@@ -31,8 +29,8 @@ async function fixture() {
     files: [{ filename: 'actual.jar', url: spec.url, size: bytes.length, primary: true, sha1, sha512 }], evidence: { url: `https://api.modrinth.com/v2/version/${versionId}`, sha256: 'c'.repeat(64) } };
   return { storage, rootId, file, bytes, record, version, input: { projectId, versionId, fileId: sha1 } };
 }
-test('library reader rehashes a real JAR, keeps its actual declared version and never changes its bytes', async () => {
-  const state = await fixture();
+test('library reader rehashes a real JAR, keeps its actual declared version and never changes its bytes', async t => {
+  const state = await fixture(t);
   try {
     const reader = new ModLibraryReader(state.storage, new ModArchiveReader(entry), { version: async () => state.version });
     const result = await reader.read(state.input);
@@ -43,16 +41,16 @@ test('library reader rehashes a real JAR, keeps its actual declared version and 
     await assert.rejects(reader.read({ ...state.input, projectId: '../path' }), { code: 'INVALID_ARGUMENT' });
   } finally { await state.storage.close(); }
 });
-test('corrupt cached bytes and conflicting SHA512 platform evidence cannot authorize a root', async () => {
-  const state = await fixture();
+test('corrupt cached bytes and conflicting SHA512 platform evidence cannot authorize a root', async t => {
+  const state = await fixture(t);
   try {
     const reader = new ModLibraryReader(state.storage, new ModArchiveReader(entry), { version: async () => ({ ...state.version, files: [{ ...state.version.files[0]!, sha512: 'f'.repeat(128) }] }) });
     await assert.rejects(reader.read(state.input), { code: 'UNTRUSTED_METADATA' });
     await writeFile(state.file, 'corrupt jar'); await assert.rejects(reader.read(state.input), { code: 'MODS_UNSAFE' });
   } finally { await state.storage.close(); }
 });
-test('changed library records and files invalidate an observation after the platform read', async () => {
-  const state = await fixture();
+test('changed library records and files invalidate an observation after the platform read', async t => {
+  const state = await fixture(t);
   try {
     const scanner = new ModArchiveReader(entry);
     const changed = new ModLibraryReader(state.storage, scanner, { version: async () => {
@@ -63,8 +61,8 @@ test('changed library records and files invalidate an observation after the plat
     await assert.rejects(fileChanged.read(state.input), { code: 'FILES_CHANGED' });
   } finally { await state.storage.close(); }
 });
-test('unready resources, wrong source ownership and project substitutions stay controlled', async () => {
-  const state = await fixture();
+test('unready resources, wrong source ownership and project substitutions stay controlled', async t => {
+  const state = await fixture(t);
   try {
     const reader = new ModLibraryReader(state.storage, new ModArchiveReader(entry), { version: async () => ({ ...state.version, projectId: 'WrongOne' }) });
     await assert.rejects(reader.read(state.input), { code: 'UNTRUSTED_METADATA' });
@@ -74,8 +72,8 @@ test('unready resources, wrong source ownership and project substitutions stay c
     await state.storage.writeResources(2, { rootId: state.rootId, items: [unready] }); await assert.rejects(reader.read(state.input), { code: 'NOT_FOUND' });
   } finally { await state.storage.close(); }
 });
-test('cancellation waits for the in-flight source read and a reader refuses concurrent admissions', async () => {
-  const state = await fixture(); let release!: () => void; let began!: () => void;
+test('cancellation waits for the in-flight source read and a reader refuses concurrent admissions', async t => {
+  const state = await fixture(t); let release!: () => void; let began!: () => void;
   const started = new Promise<void>(resolve => { began = resolve; }); const gate = new Promise<void>(resolve => { release = resolve; });
   const abort = new AbortController();
   try {

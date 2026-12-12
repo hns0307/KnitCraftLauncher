@@ -5,8 +5,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, lstat, readFile, writeFile, link, unlink, rename, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { nativeFixtureRoot } from './helpers/distribution-native-root.js';
+import { nativeDistribution } from './helpers/platform.js';
 
-const supported = process.platform === 'win32' && process.arch === 'x64';
 const sourceRoot = path.resolve(process.env.OUCL_SOURCE_ROOT ?? process.cwd());
 const testRoot = nativeFixtureRoot('tmp', 'distribution-native-helper');
 let build: Promise<string> | undefined;
@@ -52,58 +52,58 @@ async function fixture() {
   return { root, mods, stage, source, lease, request };
 }
 
-test('native helper accepts Node dev/ino/SHA proof and publishes exactly one protected hardlink', { skip: !supported }, async () => {
+test('native helper accepts Node dev/ino/SHA proof and publishes exactly one protected hardlink', nativeDistribution, async () => {
   const f = await fixture(); const result = await invoke(f.request); assert.equal(result.exitCode, 0); assert.deepEqual(result.response, { version: 1, ok: true });
   assert.deepEqual(await proof(f.request.destination!), f.request.expected);
   assert.equal((await lstat(f.source)).nlink, 2); assert.equal(await readFile(f.lease, 'utf8'), f.request.leaseToken);
 });
-test('native helper accepts valid v7 transaction and lease UUIDs used by the shared contract', { skip: !supported }, async () => {
+test('native helper accepts valid v7 transaction and lease UUIDs used by the shared contract', nativeDistribution, async () => {
   const f = await fixture(); const txId = f.request.txId.slice(0, 14) + '7' + f.request.txId.slice(15);
   const leaseToken = f.request.leaseToken.slice(0, 14) + '7' + f.request.leaseToken.slice(15);
   const nextStage = path.join(path.dirname(f.stage), txId); await rename(f.stage, nextStage); await writeFile(f.lease, leaseToken);
   const result = await invoke({ ...f.request, txId, leaseToken, source: path.join(nextStage, '0.new') });
   assert.equal(result.exitCode, 0); assert.deepEqual(await proof(f.request.destination!), f.request.expected);
 });
-test('native no-replace rename and link preserve a preoccupied destination', { skip: !supported }, async () => {
+test('native no-replace rename and link preserve a preoccupied destination', nativeDistribution, async () => {
   for (const operation of ['rename', 'link'] as const) {
     const f = await fixture(); await writeFile(f.request.destination!, 'foreign winner');
     const result = await invoke({ ...f.request, operation }); assert.equal(result.exitCode, 1); assert.equal(result.response.code, 'DESTINATION_EXISTS');
     assert.equal(await readFile(f.source, 'utf8'), 'owned fixture bytes'); assert.equal(await readFile(f.request.destination!, 'utf8'), 'foreign winner');
   }
 });
-test('native same-handle rename preserves Node inode and hash', { skip: !supported }, async () => {
+test('native same-handle rename preserves Node inode and hash', nativeDistribution, async () => {
   const f = await fixture(); const result = await invoke({ ...f.request, operation: 'rename' }); assert.equal(result.exitCode, 0);
   assert.deepEqual(await proof(f.request.destination!), f.request.expected); await assert.rejects(lstat(f.source), { code: 'ENOENT' });
 });
-test('native delete removes one proven alias without deleting its live published pair', { skip: !supported }, async () => {
+test('native delete removes one proven alias without deleting its live published pair', nativeDistribution, async () => {
   const f = await fixture(); assert.equal((await invoke(f.request)).exitCode, 0);
   const { destination: _unused, ...request } = f.request; assert.ok(_unused);
   assert.equal((await invoke({ ...request, operation: 'delete' })).exitCode, 0);
   await assert.rejects(lstat(f.source), { code: 'ENOENT' }); assert.deepEqual(await proof(f.request.destination!), f.request.expected);
   assert.equal((await lstat(f.request.destination!)).nlink, 1);
 });
-test('native lease release reuses its protected source handle and rejects a wrong token', { skip: !supported }, async () => {
+test('native lease release reuses its protected source handle and rejects a wrong token', nativeDistribution, async () => {
   const f = await fixture(); const { destination: _unused, ...base } = f.request; assert.ok(_unused);
   const request: NativeRequest = { ...base, operation: 'release', source: f.lease, expected: await proof(f.lease) };
   assert.equal((await invoke({ ...request, leaseToken: randomUUID() })).response.code, 'LEASE_MISMATCH'); assert.equal(await readFile(f.lease, 'utf8'), f.request.leaseToken);
   assert.equal((await invoke(request)).exitCode, 0); await assert.rejects(lstat(f.lease), { code: 'ENOENT' });
 });
-test('native helper refuses a replaced source or wrong proof without deleting replacement bytes', { skip: !supported }, async () => {
+test('native helper refuses a replaced source or wrong proof without deleting replacement bytes', nativeDistribution, async () => {
   const f = await fixture(); await unlink(f.source); await writeFile(f.source, 'foreign replacement');
   const { destination: _unused, ...base } = f.request; assert.ok(_unused);
   assert.equal((await invoke({ ...base, operation: 'delete' })).response.code, 'PROOF_MISMATCH'); assert.equal(await readFile(f.source, 'utf8'), 'foreign replacement');
 });
-test('native root identity and lease gates precede mutation', { skip: !supported }, async () => {
+test('native root identity and lease gates precede mutation', nativeDistribution, async () => {
   const f = await fixture();
   assert.equal((await invoke({ ...f.request, rootIdentity: { ...f.request.rootIdentity, ino: '1' } })).response.code, 'ROOT_CHANGED');
   assert.equal((await invoke({ ...f.request, leaseToken: randomUUID() })).response.code, 'LEASE_MISMATCH');
   assert.deepEqual(await proof(f.source), f.request.expected); await assert.rejects(lstat(f.request.destination!), { code: 'ENOENT' });
 });
-test('native helper refuses unknown third hardlinks', { skip: !supported }, async () => {
+test('native helper refuses unknown third hardlinks', nativeDistribution, async () => {
   const f = await fixture(); await link(f.source, path.join(f.stage, '1.new')); await link(f.source, path.join(f.stage, '2.new'));
   assert.equal((await invoke(f.request)).response.code, 'UNSAFE_PATH'); assert.equal((await lstat(f.source)).nlink, 3);
 });
-test('native schema rejects extra/duplicate fields, unbounded input, invalid UTF8 and future versions', { skip: !supported }, async () => {
+test('native schema rejects extra/duplicate fields, unbounded input, invalid UTF8 and future versions', nativeDistribution, async () => {
   const f = await fixture(); const text = JSON.stringify(f.request);
   for (const input of [JSON.stringify({ ...f.request, unexpected: true }), text.replace('"version":1', '"version":1,"version":1'),
     `${text} null`, '[]', 'x'.repeat(16385), Buffer.from([0xff]), JSON.stringify({ ...f.request, expected: { ...f.request.expected, size: -1 } }),
@@ -113,7 +113,7 @@ test('native schema rejects extra/duplicate fields, unbounded input, invalid UTF
   assert.equal((await raw(JSON.stringify({ ...f.request, version: 2 }))).response.code, 'UNSUPPORTED_VERSION');
   assert.equal((await raw(text, ['arbitrary-command'])).response.code, 'INVALID_REQUEST');
 });
-test('native paths reject foreign transaction staging, traversal, ADS, cross-volume and unrelated files', { skip: !supported }, async () => {
+test('native paths reject foreign transaction staging, traversal, ADS, cross-volume and unrelated files', nativeDistribution, async () => {
   const f = await fixture();
   for (const source of [path.join(f.root, '.oucl-distribution-staging', randomUUID(), '0.new'), `${f.mods}\\..\\oucl.session.lock`,
     path.join(f.mods, 'file.jar:stream'), path.join(f.root, 'saves', 'world.dat'), 'C:\\outside\\file.jar']) {
@@ -122,13 +122,13 @@ test('native paths reject foreign transaction staging, traversal, ADS, cross-vol
   const { destination: _unused, ...base } = f.request; assert.ok(_unused);
   assert.equal((await invoke({ ...base, operation: 'release' })).response.code, 'UNSAFE_PATH');
 });
-test('native helper rejects a real junction ancestor before touching its sentinel', { skip: !supported }, async () => {
+test('native helper rejects a real junction ancestor before touching its sentinel', nativeDistribution, async () => {
   const f = await fixture(); const external = path.join(f.root, 'external'); await mkdir(external); const sentinel = path.join(external, 'sentinel.jar'); await writeFile(sentinel, 'keep');
   const junction = path.join(f.mods, 'alias'); await symlink(external, junction, 'junction');
   const request = { ...f.request, source: path.join(junction, 'sentinel.jar'), expected: await proof(sentinel) };
   assert.equal((await invoke(request)).response.code, 'UNSAFE_PATH'); assert.equal(await readFile(sentinel, 'utf8'), 'keep');
 });
-test('production guard source blocks source edits and ancestor renames from an independent process', { skip: !supported }, async () => {
+test('production guard source blocks source edits and ancestor renames from an independent process', nativeDistribution, async () => {
   const f = await fixture(); const main = path.join(testRoot, 'HandleHold.cs'), hold = path.join(testRoot, 'hold.exe');
   await writeFile(main, 'using System; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles; internal static class HandleHold { [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern SafeFileHandle CreateFileW(string file,uint access,uint share,IntPtr security,uint creation,uint flags,IntPtr template); static void Main(string[] args) { if(args.Length==1) { using(var write=CreateFileW(args[0],0x40000000,7,IntPtr.Zero,3,0x02200000,IntPtr.Zero)) Console.WriteLine(write.IsInvalid?Marshal.GetLastWin32Error():0); return; } using(var chain=new NativeGuard.Chain(args[0])) using(var destination=new NativeGuard.Chain(args[2])) using(var held=NativeGuard.Open(args[1],false)) { NativeGuard.Capture(held); Console.WriteLine("READY"); Console.Out.Flush(); Console.ReadLine(); } } }');
   const compiler = path.join(process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
@@ -153,7 +153,7 @@ test('production guard source blocks source edits and ancestor renames from an i
     assert.equal(await readFile(f.source, 'utf8'), 'owned fixture bytes');
   } finally { child.stdin.end('\n'); assert.equal(await ended, 0); }
 });
-test('actual metadata-only FSCTL reparse succeeds but held-parent operations refuse and cannot escape', { skip: !supported }, async () => {
+test('actual metadata-only FSCTL reparse succeeds but held-parent operations refuse and cannot escape', nativeDistribution, async () => {
   const f = await fixture(); const external = path.join(f.root, 'external'); await mkdir(external); await writeFile(path.join(external, 'sentinel.txt'), 'preserve');
   const harness = path.join(testRoot, 'ReparseRace.cs'), binary = path.join(testRoot, 'reparse-race.exe');
   await writeFile(harness, String.raw`

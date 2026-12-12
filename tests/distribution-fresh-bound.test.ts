@@ -8,8 +8,8 @@ import { SimulatedDistributionCrash } from '../src/services/distribution/transac
 import type { DirectoryProof } from '../src/services/distribution/transaction-record.js';
 import { loadWindowsDistributionFiles } from '../src/services/distribution/native-files.js';
 import { localDomainFixture, ROOT } from './helpers/distribution-local-domain-fixture.js';
+import { nativeDistribution as WINDOWS } from './helpers/platform.js';
 
-const WINDOWS = { skip: process.platform !== 'win32' || process.arch !== 'x64' };
 async function fixture() {
   const f = await localDomainFixture();
   try {

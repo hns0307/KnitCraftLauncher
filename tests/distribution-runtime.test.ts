@@ -15,9 +15,10 @@ import { RecordStore } from '../src/services/storage/records.js';
 import { StorageClient } from '../src/services/workers/storage-client.js';
 import type { DistributionExecutionChannel, DistributionExecutionPayloads } from '../src/shared/contracts/distribution-execution.js';
 import { localDomainFixture, ROOT } from './helpers/distribution-local-domain-fixture.js';
+import { nativeDistribution } from './helpers/platform.js';
 
 test('the main runtime factory opens with reviewed fixture ports and completes a protected distribution task', {
-  skip: process.platform !== 'win32' || process.arch !== 'x64', timeout: 30000,
+  ...nativeDistribution, timeout: 30000,
 }, async () => {
   const fixture = await localDomainFixture();
   let storage: StorageClient | undefined;

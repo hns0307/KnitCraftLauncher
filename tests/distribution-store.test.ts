@@ -8,8 +8,8 @@ import { DistributionStore } from '../src/services/distribution/store.js';
 import { canonicalDistributionReleasePayload } from '../src/core/distribution/release.js';
 import { transactionDigest, transactionReceipt } from '../src/services/distribution/transaction-record.js';
 import type { DistributionJournal, DistributionPlan, DistributionReceipt } from '../src/services/distribution/transaction-record.js';
+import { windowsOwner as windows } from './helpers/platform.js';
 
-const windows = { skip: process.platform !== 'win32' };
 async function directory(): Promise<string> {
   const root = path.resolve(process.env.OUCL_TEST_ROOT ?? 'tmp/distribution-store-tests'); await mkdir(root, { recursive: true }); return mkdtemp(path.join(root, 'ledger-'));
 }

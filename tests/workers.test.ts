@@ -52,9 +52,11 @@ test('real storage worker persists idempotent acceptance and protects interrupte
 
 test('storage request queue is bounded and reserves a draining close slot', async () => fixture(async root => {
   const client = await StorageClient.open(entry, root);
-  const reads = Array.from({ length: 32 }, () => client.get(ownerId, requestId));
-  await assert.rejects(client.get(ownerId, requestId), { code: 'QUEUE_FULL' });
-  await Promise.all([Promise.all(reads), client.close()]);
+  try {
+    const reads = Array.from({ length: 32 }, () => client.get(ownerId, requestId));
+    await assert.rejects(client.get(ownerId, requestId), { code: 'QUEUE_FULL' });
+    await Promise.all([Promise.all(reads), client.close()]);
+  } finally { await client.close(); }
 }));
 
 test('storage caller timeout retains its queue slot and does not pretend mutation was cancelled', async () => fixture(async root => {

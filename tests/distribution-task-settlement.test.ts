@@ -9,8 +9,8 @@ import { DistributionTransactionService } from '../src/services/distribution/tra
 import { loadWindowsDistributionFiles } from '../src/services/distribution/native-files.js';
 import { admittedExecutionFixture } from './helpers/distribution-admitted-execution-fixture.js';
 import { localJar, ROOT } from './helpers/distribution-local-domain-fixture.js';
+import { nativeDistribution as WINDOWS } from './helpers/platform.js';
 
-const WINDOWS = { skip: process.platform !== 'win32' || process.arch !== 'x64' };
 async function fixture(execute = true) {
   const v = await admittedExecutionFixture();
   try {

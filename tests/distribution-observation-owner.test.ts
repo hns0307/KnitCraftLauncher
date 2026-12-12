@@ -13,10 +13,9 @@ import type { ModTaskService } from '../src/services/mods/tasks.js';
 import { InstanceContractError } from '../src/shared/contracts/instances.js';
 import { modReadyInstance } from './fixtures/mod-ready-instance.js';
 import { admittedExecutionFixture } from './helpers/distribution-admitted-execution-fixture.js';
+import { nativeDistribution } from './helpers/platform.js';
 
-test('the application owner reconciles persisted admissions before exposing task and target observations', {
-  skip: process.platform !== 'win32' || process.arch !== 'x64',
-}, async () => {
+test('the application owner reconciles persisted admissions before exposing task and target observations', nativeDistribution, async () => {
   const fixture = await admittedExecutionFixture();
   const { rootId, instanceId, sourceId, packageId, packageVersion } = fixture.plan;
   const directory = path.join(fixture.f.base, 'distribution');
