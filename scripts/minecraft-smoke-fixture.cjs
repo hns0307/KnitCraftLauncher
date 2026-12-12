@@ -38,13 +38,25 @@ module.exports = function minecraftFixture(jar) {
   })));
   let offline = false;
   let deniedRequests = 0;
+  let assetGate;
   return {
+    // Asset metadata is requested after durable install acceptance, before publishing any views.
+    holdAssetIndex() {
+      const entered = Promise.withResolvers();
+      const resume = Promise.withResolvers();
+      assetGate = { entered, resume };
+      return { entered: entered.promise, release() { assetGate = undefined; resume.resolve(); } };
+    },
     blockNetwork() { offline = true; },
     deniedRequests() { return deniedRequests; },
     async fetch(url) {
       if (offline) { deniedRequests++; throw new Error('FIXTURE_NETWORK_DISABLED'); }
       const bytes = responses.get(String(url));
       if (!bytes) throw new Error('FIXTURE_URL_UNEXPECTED');
+      if (assetGate && String(url).endsWith('/assets.json')) {
+        assetGate.entered.resolve();
+        await assetGate.resume.promise;
+      }
       return new globalThis.Response(bytes, { headers: { 'content-length': String(bytes.length) } });
     },
   };

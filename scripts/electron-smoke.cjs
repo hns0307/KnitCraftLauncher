@@ -18,7 +18,8 @@ const { edition, manifests } = JSON.parse(process.env.OUCL_SMOKE_CATALOG);
 const campus = edition.id === 'campus';
 const fullEdition = edition.id !== 'minimal';
 const relocate = process.env.OUCL_SMOKE_MODE === 'relocate';
-const restart = relocate || process.env.OUCL_SMOKE_MODE === 'restart';
+const webImport = process.env.OUCL_SMOKE_MODE === 'web-import';
+const restart = relocate || webImport || process.env.OUCL_SMOKE_MODE === 'restart';
 const offlineProfile = { displayName: '玩家甲', gameName: 'OUCL_Smoke' };
 const selection = process.env.OUCL_SMOKE_SELECTION && require('./smoke-launch-selection.cjs')(process.env.OUCL_SMOKE_SELECTION, offlineProfile.gameName);
 const channels = new Set();
@@ -476,6 +477,14 @@ async function run(window) {
     if (relocate) {
       await verifyRelocation(window, until);
       console.log('SMOKE_PORTABLE_RELOCATION_PASS');
+      clearTimeout(timeout);
+      window.destroy();
+      app.quit();
+      return;
+    }
+    if (webImport) {
+      assert.ok(offlineCatalog && edition.id === 'standard');
+      await require('./smoke-web-import.cjs')(window, toggle, minecraft, taskResult);
       clearTimeout(timeout);
       window.destroy();
       app.quit();
