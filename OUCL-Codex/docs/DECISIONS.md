@@ -1,5 +1,12 @@
 # OUCL · 审批与未决决策记录
 
+## 2026-12-12 KnitCraftLauncher 开放 Issue 维护
+
+用户要求完成项目的 Issue，提交并合并 PR。本次范围为主仓库 #22–#29 和 #32–#42。安装与资源任务一致性、游戏库搬迁、任务查询、测试与工程维护按现有宿主和数据边界实施。实机结果依赖对应的设备、获准账号与测试制品，缺少前置条件时保留未验收项。
+
+- [#25](https://github.com/hns0307/KnitCraftLauncher/issues/25) 经单独评审，用户同意由现有安装插件提供 `instances:integrity`，三版按能力显示只读原版完整性报告。只接收游戏库 ID、实例 ID 和修订号。不返回本机路径，不下载、不修复、不改存储格式。
+- [#42](https://github.com/hns0307/KnitCraftLauncher/issues/42) 用户同意开发工具升级、间接匹配依赖和仅限 `lightningcss-linux-x64-gnu@1.33.0` 的 MPL-2.0 构建许可例外。用户授权按试装结果选择 ESLint 版本，选用 10.16.0 以保留 pnpm 的最低发布时间限制。详见[依赖复核](../../docs/DEPENDENCIES.md)。
+
 ## 2026-12-02 KnitCraftLauncher 安装前兼容性修复
 
 用户明确要求“完成Issue1,提交PR并合并”。G2 授权覆盖 Mojang Java 要求的只读查询、安装确认的兼容性反馈和备选组合、主进程安装受理校验，以及回归验证、提交 PR 和合并。Java 支持范围沿用 D-03。 [#1](https://github.com/hns0307/KnitCraftLauncher/issues/1)
