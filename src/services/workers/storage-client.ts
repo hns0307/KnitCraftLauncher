@@ -5,7 +5,7 @@ import type { DesktopState } from '../../shared/contracts/desktop.js';
 import { Worker } from 'node:worker_threads';
 import { randomUUID } from 'node:crypto';
 import type { Execution } from '../../core/task/machine.js';
-import type { StoredTask, TaskKind, ModConfirmation } from '../storage/tasks.js';
+import type { ListedTaskKind, StoredTask, TaskKind, ModConfirmation } from '../storage/tasks.js';
 import { parseReply, parseStorageRequest, WorkerError } from './protocol.js';
 import type { StorageCommand } from './protocol.js';
 import type { ModTargets, ModTargetsInput } from './mod-targets.js';
@@ -22,7 +22,7 @@ import type { StoredModPlan } from '../storage/mod-plans.js';
 import type { ModTransaction } from '../storage/mod-transactions.js';
 import { OwnerGuard } from '../storage/owner-guard.js';
 import { StorageError } from '../storage/files.js';
-type StorageData = { task?: StoredTask; object?: IndexedObject; installation?: RecordEnvelope<Installation>; catalog?: RecordEnvelope<CatalogCache>; transfer?: TransferRecord; instances?: RecordEnvelope<InstanceIndex>; instance?: RecordEnvelope<InstanceRecord>; profiles?: RecordEnvelope<LaunchProfiles>; sessions?: RecordEnvelope<GameSessions>; desktop?: RecordEnvelope<DesktopState>; settings?: RecordEnvelope<LaunchSettings>; resources?: RecordEnvelope<ResourceLibrary>; modJobs?: RecordEnvelope<ModJobs>; modReport?: RecordEnvelope<StoredModReport>; modPlan?: RecordEnvelope<StoredModPlan>; modTransaction?: RecordEnvelope<ModTransaction>; modConfirmations?: ModConfirmation[]; distributionProjections?: import('../storage/tasks.js').DistributionTaskProjection[]; modResult?: RecordEnvelope<ModInstallResult>; modTargets?: ModTargets };
+type StorageData = { task?: StoredTask; tasks?: StoredTask[]; object?: IndexedObject; installation?: RecordEnvelope<Installation>; catalog?: RecordEnvelope<CatalogCache>; transfer?: TransferRecord; instances?: RecordEnvelope<InstanceIndex>; instance?: RecordEnvelope<InstanceRecord>; profiles?: RecordEnvelope<LaunchProfiles>; sessions?: RecordEnvelope<GameSessions>; desktop?: RecordEnvelope<DesktopState>; settings?: RecordEnvelope<LaunchSettings>; resources?: RecordEnvelope<ResourceLibrary>; modJobs?: RecordEnvelope<ModJobs>; modReport?: RecordEnvelope<StoredModReport>; modPlan?: RecordEnvelope<StoredModPlan>; modTransaction?: RecordEnvelope<ModTransaction>; modConfirmations?: ModConfirmation[]; distributionProjections?: import('../storage/tasks.js').DistributionTaskProjection[]; modResult?: RecordEnvelope<ModInstallResult>; modTargets?: ModTargets };
 
 interface Pending {
   resolve: (data: StorageData) => void;
@@ -92,7 +92,7 @@ export class StorageClient {
       const pending = this.pending.get(reply.id);
       if (!pending) return;
       this.pending.delete(reply.id); clearTimeout(pending.timer);
-      if (reply.ok) pending.resolve({ ...(reply.task === undefined ? {} : { task: reply.task }), ...(reply.object === undefined ? {} : { object: reply.object }),
+      if (reply.ok) pending.resolve({ ...(reply.task === undefined ? {} : { task: reply.task }), ...(reply.tasks === undefined ? {} : { tasks: reply.tasks }), ...(reply.object === undefined ? {} : { object: reply.object }),
         ...(reply.installation === undefined ? {} : { installation: reply.installation }), ...(reply.catalog === undefined ? {} : { catalog: reply.catalog }),
         ...(reply.transfer === undefined ? {} : { transfer: reply.transfer }), ...(reply.instances === undefined ? {} : { instances: reply.instances }),
         ...(reply.instance === undefined ? {} : { instance: reply.instance }), ...(reply.profiles === undefined ? {} : { profiles: reply.profiles }), ...(reply.sessions === undefined ? {} : { sessions: reply.sessions }), ...(reply.settings === undefined ? {} : { settings: reply.settings }), ...(reply.desktop === undefined ? {} : { desktop: reply.desktop }), ...(reply.resources === undefined ? {} : { resources: reply.resources }), ...(reply.modJobs === undefined ? {} : { modJobs: reply.modJobs }), ...(reply.modReport === undefined ? {} : { modReport: reply.modReport }), ...(reply.modPlan === undefined ? {} : { modPlan: reply.modPlan }), ...(reply.modTransaction === undefined ? {} : { modTransaction: reply.modTransaction }), ...(reply.distributionProjections === undefined ? {} : { distributionProjections: reply.distributionProjections }), ...(reply.modConfirmations === undefined ? {} : { modConfirmations: reply.modConfirmations }), ...(reply.modResult === undefined ? {} : { modResult: reply.modResult }), ...(reply.modTargets === undefined ? {} : { modTargets: reply.modTargets }) }); else pending.reject(new WorkerError(reply.code));
@@ -253,6 +253,14 @@ export class StorageClient {
 
   /** Queries only the stable owner's task, including after a caller timeout. */
   async get(ownerId: string, taskId: string): Promise<StoredTask | undefined> { return (await this.request({ kind: 'get', ownerId, taskId })).task; }
+
+  /** Reads up to TASK_PAGE_SIZE tasks of one domain, in ascending ID order after an optional exclusive cursor. */
+  async listTasks(ownerId: string, taskKind: ListedTaskKind, afterTaskId?: string): Promise<StoredTask[]> {
+    const { tasks } = await this.request({ kind: 'tasks:read-page', ownerId, taskKind, ...(afterTaskId === undefined ? {} : { afterTaskId }) });
+    if (!tasks || tasks.some(task => task.ownerId !== ownerId || task.kind !== taskKind || task.taskId <= (afterTaskId ?? '')))
+      throw new WorkerError('INVALID_MESSAGE');
+    return tasks;
+  }
 
   /** Saves a transition before its effects run outside the storage worker. */
   async update(ownerId: string, taskId: string, expectedRevision: number, execution: Execution): Promise<StoredTask> {

@@ -7,6 +7,8 @@ import { StorageError } from './files.js';
 
 export const TASK_KINDS = ['download', 'install', 'java', 'launch', 'stop', 'mod-check', 'mod-install', 'distribution-install'] as const;
 export type TaskKind = typeof TASK_KINDS[number];
+export type ListedTaskKind = 'install' | 'download';
+export const TASK_PAGE_SIZE = 1000;
 export interface StoredTask { taskId: string; ownerId: string; kind: TaskKind; execution: Execution }
 export interface DistributionTaskProjection { proposalId: string; payloadDigest: string; task: StoredTask }
 export interface ModConfirmation { planRequestId: string; payloadDigest: string; task: StoredTask }
@@ -201,6 +203,20 @@ export class TaskTable {
     if (typeof row.kind !== 'string' || !KINDS.includes(row.kind) || typeof row.execution !== 'string') throw new StorageError('NEEDS_RECOVERY');
     try { return { taskId, ownerId, kind: row.kind as TaskKind, execution: parseExecution(JSON.parse(row.execution) as unknown) }; }
     catch { throw new StorageError('NEEDS_RECOVERY'); }
+  }
+
+  /** One bounded, read-only SQLite snapshot. The exclusive cursor follows the primary key order. */
+  list(ownerId: string, kind: ListedTaskKind, afterTaskId?: string): StoredTask[] {
+    identity(ownerId);
+    if (afterTaskId !== undefined) identity(afterTaskId);
+    if (kind !== 'install' && kind !== 'download') throw new StorageError('INVALID_RECORD');
+    const rows = this.db.prepare('SELECT id, execution FROM tasks WHERE owner_id=? AND kind=? AND id>? ORDER BY id LIMIT ?')
+      .all(ownerId, kind, afterTaskId ?? '', TASK_PAGE_SIZE);
+    return rows.map(row => {
+      if (typeof row.id !== 'string' || !UUID_PATTERN.test(row.id) || typeof row.execution !== 'string') throw new StorageError('NEEDS_RECOVERY');
+      try { return { taskId: row.id, ownerId, kind, execution: parseExecution(JSON.parse(row.execution) as unknown) }; }
+      catch { throw new StorageError('NEEDS_RECOVERY'); }
+    });
   }
 
   /** Uses compare-and-swap revision so concurrent callbacks cannot overwrite newer task state. */
