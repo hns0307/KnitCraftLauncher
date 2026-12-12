@@ -334,6 +334,12 @@ async function verifyVanilla(window) {
   const instance = listed.data.items.find(item => item.instanceId === instanceId);
   assert.equal(instance.state, 'ready');
   minecraft.blockNetwork();
+  const inspect = `window.oucl.checkInstanceIntegrity(${JSON.stringify({ rootId: root.rootId, instanceId, expectedRevision: instance.revision })})`;
+  const report = await run(inspect);
+  assert.ok(report.ok, JSON.stringify(report));
+  assert.equal(report.data.instanceId, instanceId);
+  assert.ok(report.data.checked > 0);
+  assert.deepEqual(report.data.findings, []);
   let launchTaskId;
   if (edition.id === 'standard') launchTaskId = await verifyHomeLaunch(window, instance, accountId);
   else {
@@ -346,6 +352,9 @@ async function verifyVanilla(window) {
   const { sessionId } = (await taskResult(window, launchTaskId)).result;
   const running = await run(`window.oucl.getSession(${JSON.stringify(sessionId)})`);
   assert.equal(running.data.state, 'running');
+  const occupied = await run(inspect);
+  assert.equal(occupied.error?.code, 'INSTANCE_BUSY', JSON.stringify(occupied));
+  console.log('SMOKE_' + edition.id.toUpperCase() + '_OFFLINE_INTEGRITY_PASS', report.data.checked);
   const stop = await run(`window.oucl.stopGame(crypto.randomUUID(), ${JSON.stringify({ sessionId, mode: 'force', confirmed: true })})`);
   assert.ok(stop.ok, JSON.stringify(stop));
   await taskResult(window, stop.data.taskId);

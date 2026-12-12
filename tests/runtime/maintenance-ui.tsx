@@ -1,4 +1,6 @@
 import { createRoot } from 'react-dom/client';
+import { INTEGRITY_CAPABILITY } from '../../src/shared/contracts/instance-integrity.js';
+import type { IntegrityResult } from '../../src/shared/contracts/instance-integrity.js';
 import type { LauncherBridge } from '../../src/shared/contracts/handshake.js';
 import type { InstanceSummary, TaskSnapshot } from '../../src/shared/contracts/instances.js';
 import type { OnlineAccountsResult } from '../../src/shared/contracts/online-accounts.js';
@@ -69,6 +71,8 @@ export async function verifyMaintenance() {
   const rootId = crypto.randomUUID(), offline = crypto.randomUUID(), online = crypto.randomUUID();
   const instances: InstanceSummary[] = ['First', 'Second'].map(displayName => ({ displayName, instanceId: crypto.randomUUID(), mcVersionId: '1.20.1', isolation: 'on', revision: 7, state: 'ready' }));
   let visibleInstances: InstanceSummary[] = [];
+  let integrityEnabled = false, integrityReads = 0;
+  let releaseIntegrity: (() => void) | undefined;
   let registered = false;
   let available = false, rootReads = 0, onlineTimeout = false, signedOut = false, starts = 0;
   let finishLogin: ((r: OnlineAccountsResult) => void) | undefined;
@@ -84,7 +88,7 @@ export async function verifyMaintenance() {
   const tasks: TaskSnapshot[] = rows.slice(2).map(row => ({ taskId: row.taskId, kind: 'download', state: 'needsRecovery', stage: 'needsRecovery', bytesDone: 0, revision: 2 }));
   const added: ResourcePayloads['resources:addToInstance'][] = [], retries: ResourcePayloads['resources:download'][] = [];
   const bridge = {
-    handshake: async () => success({ selectedVersion: 1, sessionId: crypto.randomUUID(), capabilities: ['roots.v1', 'instances.v1', 'catalog.v1', 'accounts.v1', 'accounts.online.v1', 'skin.v1', 'multiplayer.v1', 'settings.v1', 'downloads.v1', 'resources.v1', 'resources.search.v1'] }),
+    handshake: async () => success({ selectedVersion: 1, sessionId: crypto.randomUUID(), capabilities: ['roots.v1', 'instances.v1', 'catalog.v1', 'accounts.v1', 'accounts.online.v1', 'skin.v1', 'multiplayer.v1', 'settings.v1', 'downloads.v1', 'resources.v1', 'resources.search.v1', ...(integrityEnabled ? [INTEGRITY_CAPABILITY] : [])] }),
     listRoots: async () => { rootReads++; return success({ items: registered ? [{ rootId, label: 'Removable', available }] : [] }); },
     catalog: async () => {
       const releaseTime = '2023-06-12T00:00:00.000Z';
@@ -111,7 +115,23 @@ export async function verifyMaintenance() {
       downloads = payload.preferences; revision++; return success({ revision, ...downloads });
     },
     listInstances: async () => success({ items: visibleInstances }),
-    listInstancesV2: async () => ({ contractVersion: 2, requestId: crypto.randomUUID(), ok: true, data: { items: [] } }),
+    listInstancesV2: async () => ({ contractVersion: 2, requestId: crypto.randomUUID(), ok: true, data: {
+      items: visibleInstances.map((item, i) => ({ instanceId: item.instanceId, displayName: item.displayName, minecraftVersion: item.mcVersionId,
+        isolation: 'on' as const, revision: item.revision, state: item.state, loader: i === 0
+          ? { kind: 'vanilla' as const } : { kind: 'quilt' as const, version: '0.29.2' } })),
+    } }),
+    checkInstanceIntegrity: async query => {
+      const first = instances[0]!;
+      check(query.rootId === rootId && query.instanceId === first.instanceId && query.expectedRevision === first.revision, 'Wrong inspection identity');
+      const base = { rootId, instanceId: first.instanceId, revision: first.revision, checked: 12, missing: 0, corrupt: 0, unknown: 0, findings: [] };
+      integrityReads++;
+      if (integrityReads === 1) return new Promise<IntegrityResult>(resolve => { releaseIntegrity = () => { resolve(success(base)); }; });
+      if (integrityReads === 2) throw new Error('Unavailable bridge');
+      if (integrityReads === 3) return success({ ...base, unknown: 1, findings: [
+        { ordinal: 7, area: 'object' as const, status: 'unknown' as const, artifactId: 'sha1-' + 'a'.repeat(40) },
+      ] });
+      return success(base);
+    },
     listTasks: async query => success({ items: tasks.filter(t => !query.state || query.state === t.state) }),
     getTask: async id => success({ snapshot: tasks.find(t => t.taskId === id)! }),
     resourceLibrary: async () => success({ items: rows }),
@@ -145,10 +165,33 @@ export async function verifyMaintenance() {
   await until(() => useLauncher.getState().instancesComplete
     && document.querySelector('.selected-instance .empty-state button')?.textContent === m.uiInstallMinecraft, 'Empty registered game directory');
   await verifyInstallNavigation();
+  await until(() => !useLauncher.getState().gameListBusy, 'Previous list query did not settle');
   visibleInstances = instances;
   await useLauncher.getState().refreshGame();
   await until(() => document.querySelectorAll('.instance-item').length === 2, 'Reconnected instances');
+  await until(() => useLauncher.getState().instanceLoaders[instances[0]!.instanceId]?.kind === 'vanilla', 'Vanilla identity');
+  const integrity = '.instance-integrity';
+  check(!document.querySelector(integrity), 'Inspection shown without a capability');
+  integrityEnabled = true; window.dispatchEvent(new Event('focus'));
+  await until(() => document.querySelector(integrity), 'Missing integrity check');
+  check(integrityReads === 0, 'Reading the home page must not start inspection');
+  await button(integrity + ' button', m.integrityCheck);
+  await until(() => releaseIntegrity && document.querySelector(integrity + ' button:disabled'), 'Inspection not pending');
+  integrityEnabled = false; window.dispatchEvent(new Event('focus'));
+  await until(() => !document.querySelector(integrity), 'Inspection retained after capability revocation');
+  releaseIntegrity!();
+  integrityEnabled = true; window.dispatchEvent(new Event('focus'));
+  await until(() => document.querySelector(integrity), 'Missing restored integrity check');
+  check(!document.querySelector('[data-integrity-result]'), 'Late inspection leaked after reactivation');
+  await button(integrity + ' button', m.integrityCheck);
+  await until(() => document.querySelector(integrity + ' [role=alert]')?.textContent === m.integrityUnavailable, 'Missing error for failed inspection');
+  await button(integrity + ' button', m.integrityCheck);
+  await until(() => document.querySelector('[data-integrity-result=issues]') && document.querySelector(integrity + ' code')?.textContent === 'sha1-' + 'a'.repeat(40),
+    'Unknown evidence did not identify the artifact');
+  await button(integrity + ' button', m.integrityCheck);
+  await until(() => document.querySelector('[data-integrity-result=complete]'), 'Successful inspection did not replace old results');
   element<HTMLButtonElement>(`[data-instance-id="${instances[1]!.instanceId}"]`).click();
+  await until(() => !document.querySelector(integrity), 'Vanilla report offered on a Quilt instance');
   edit(element<HTMLSelectElement>('.account-chooser select'), online); await delay(20);
   available = false; await recheck(); available = true; await recheck();
   await until(() => element('.selected-instance').textContent?.includes('Second'), 'Explicit instance lost on reconnection');

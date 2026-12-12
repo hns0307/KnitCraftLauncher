@@ -5,6 +5,7 @@ import { MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
 import { InstanceOverviewReader, overviewIsolation, overviewSession, overviewTaskRows } from './instance-overview.js';
 import type { OverviewTasks } from './instance-overview.js';
+import { InstanceIntegrity } from './InstanceIntegrity.js';
 import { rendererTaskReads } from './task-query.js';
 
 const TASK_STATES: Record<TaskSnapshot['state'], MessageKey> = {
@@ -20,13 +21,14 @@ export interface InstanceOverviewProps {
   instance: InstanceSummary;
   rootId: string | undefined;
   targetsEnabled: boolean;
+  integrityEnabled?: boolean;
   sessions: readonly SessionSnapshot[];
   tasks: readonly TaskSnapshot[];
   onOpenTasks(): void;
 }
 
 /** Read-only public facts; Java checks and task control remain with their existing dedicated flows. */
-export function InstanceOverview({ instance, rootId, targetsEnabled, sessions, tasks, onOpenTasks }: InstanceOverviewProps) {
+export function InstanceOverview({ instance, rootId, targetsEnabled, integrityEnabled, sessions, tasks, onOpenTasks }: InstanceOverviewProps) {
   const identity = `${rootId ?? ''}:${instance.instanceId}`;
   const [query, setQuery] = useState<{ identity: string; value: OverviewTasks }>();
   const [refresh, setRefresh] = useState(0);
@@ -56,6 +58,8 @@ export function InstanceOverview({ instance, rootId, targetsEnabled, sessions, t
         {session?.state === 'exited' && session.exitCode !== undefined && <> · {MESSAGES.exitCode} {session.exitCode}</>}</dd></div>
     </dl>
     <p className="storage-note">{MESSAGES.overviewJavaHint}</p>
+    {integrityEnabled && rootId && instance.state === 'ready' && (!session || session.state === 'exited')
+      && <InstanceIntegrity key={identity + ':' + instance.revision} query={{ rootId, instanceId: instance.instanceId, expectedRevision: instance.revision }} />}
     <div className="section-heading"><h4>{MESSAGES.overviewTasks}</h4><button className="secondary" onClick={onOpenTasks}>{MESSAGES.overviewTasksOpen}</button></div>
     <p className="storage-note">{MESSAGES.overviewTasksScope}</p>
     {targetsEnabled && rootId && <button className="secondary" disabled={current?.connection === 'loading'} onClick={() => { setRefresh(value => value + 1); }}>{MESSAGES.overviewRefresh}</button>}

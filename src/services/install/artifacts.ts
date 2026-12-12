@@ -25,15 +25,26 @@ export class InstallArtifacts {
   private readonly requestBudget = new RequestBudget();
   private closed = false;
   private relocating = false;
+  private inspection?: Promise<unknown>;
 
   constructor(private readonly storage: StorageClient, private readonly entry: string | URL,
     private readonly downloadPreferences: () => Readonly<DownloadPreferences>, private readonly request: typeof fetch) {}
 
   /** Keeps the registration stable while an object store is open or opening. */
   reserveRelocation(): (() => void) | undefined {
-    if (this.runtime || this.relocating) return undefined;
+    if (this.runtime || this.inspection || this.relocating) return undefined;
     this.relocating = true;
     return () => { this.relocating = false; };
+  }
+
+  /** Pin the registered directory while reading. Opening the writable runtime would create a store and lock. */
+  withReadOnlyHashes<T>(inspect: (hashes: Pick<HashPool, 'hash'>) => Promise<T>): Promise<T> {
+    if (this.closed || this.relocating || this.inspection) return Promise.reject(new InstallerError('ROOT_UNAVAILABLE'));
+    const hashes = new HashPool(this.entry, 1);
+    const pending = Promise.resolve().then(() => inspect(hashes))
+      .finally(() => hashes.close()).finally(() => { delete this.inspection; });
+    this.inspection = pending;
+    return pending;
   }
 
   async open(): Promise<InstallRuntime> {
@@ -98,6 +109,7 @@ export class InstallArtifacts {
   /** Joins workers and releases shared objects after all consumers have stopped. */
   async close(): Promise<void> {
     this.closed = true;
+    await this.inspection?.catch(() => {});
     const runtime = await this.runtime?.catch(() => undefined);
     if (runtime) {
       const stopped = await Promise.allSettled([runtime.coordinator.close(), runtime.extractor.close(), runtime.installerExtractor.close()]);

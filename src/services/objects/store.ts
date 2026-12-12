@@ -35,6 +35,24 @@ async function exists(file: string): Promise<boolean> {
   } catch (error) { if (hasCode(error, 'ENOENT')) return false; throw error; }
 }
 
+/** Derives the fixed content-addressed filename. The caller still checks the parent before reading. */
+export function storedObjectFile(root: string, digest: string): string {
+  if (!/^[a-f0-9]{64}$/.test(digest)) throw new ObjectError('INVALID_ARTIFACT');
+  return path.join(root, 'objects', 'sha256', digest.slice(0, 2), digest);
+}
+
+/** Reads an exact sidecar without consulting or changing the index, acquiring an owner or creating directories. */
+export async function readObjectProof(root: string, objectDigest: string, key: string): Promise<Provenance | undefined> {
+  if (!/^[a-f0-9]{64}$/.test(key)) throw new ObjectError('INVALID_ARTIFACT');
+  const folder = `${storedObjectFile(root, objectDigest)}.sources`;
+  try { await guardDirectory(folder); } catch (error) { if (hasCode(error, 'ENOENT')) return undefined; throw error; }
+  const bytes = await readRegular(path.join(folder, `${key}.json`), 65536);
+  if (bytes === undefined) return undefined;
+  const value = parseProvenance(bytes);
+  if (value.objectDigest !== objectDigest || sourceKey(value.expected, value.anchor) !== key) throw new ObjectError('NEEDS_RECOVERY');
+  return value;
+}
+
 /** Append-only shared bytes and independent provenance. No GC, reference-count deletion or player paths. */
 export class ObjectStore {
   private tail: Promise<void> = Promise.resolve();
@@ -73,10 +91,6 @@ export class ObjectStore {
     if (!UUID_PATTERN.test(id)) throw new ObjectError('INVALID_ARTIFACT');
     return path.join(this.root, 'staging', `${id}.part`);
   }
-  private objectFile(digest: string): string {
-    if (!/^[a-f0-9]{64}$/.test(digest)) throw new ObjectError('INVALID_ARTIFACT');
-    return path.join(this.root, 'objects', 'sha256', digest.slice(0, 2), digest);
-  }
   /** Allocates a private writable file for the downloader; this path must never cross renderer IPC. */
   createStaging(): Promise<{ id: string; file: string }> {
     return this.serial(async () => {
@@ -102,34 +116,25 @@ export class ObjectStore {
     if (digest !== undefined && bytes.sha256 !== digest) throw new ObjectError('NEEDS_RECOVERY');
     return bytes;
   }
-  private async proof(objectDigest: string, key: string): Promise<Provenance | undefined> {
-    const folder = `${this.objectFile(objectDigest)}.sources`;
-    try { await guardDirectory(folder); } catch (error) { if (hasCode(error, 'ENOENT')) return undefined; throw error; }
-    const bytes = await readRegular(path.join(folder, `${key}.json`), 65536);
-    if (bytes === undefined) return undefined;
-    const value = parseProvenance(bytes);
-    if (value.objectDigest !== objectDigest || sourceKey(value.expected, value.anchor) !== key) throw new ObjectError('NEEDS_RECOVERY');
-    return value;
-  }
   /** Uses hints only after verifying their exact provenance sidecar and actual object bytes. */
   lookup(expected: ExpectedArtifact, anchor: TrustAnchor): Promise<ObjectRef | undefined> {
     return this.serial(async () => {
       const facts = definition(expected, anchor); const key = sourceKey(facts.expected, facts.anchor);
       const found = await this.index.lookup(key);
       if (!found) return undefined;
-      const proof = await this.proof(found.digest, key);
+      const proof = await readObjectProof(this.root, found.digest, key);
       if (!proof) return undefined;
       if (proof.expected.size !== found.size || found.size !== facts.expected.size) throw new ObjectError('NEEDS_RECOVERY');
-      await this.verify(this.objectFile(found.digest), facts.expected, found.digest);
+      await this.verify(storedObjectFile(this.root, found.digest), facts.expected, found.digest);
       return { ...found, sourceKey: key };
     });
   }
   private async saveProof(digest: string, facts: ReturnType<typeof definition>): Promise<string> {
-    const key = sourceKey(facts.expected, facts.anchor); const target = this.objectFile(digest);
+    const key = sourceKey(facts.expected, facts.anchor); const target = storedObjectFile(this.root, digest);
     const proof: Provenance = { schemaVersion: 1, objectDigest: digest, ...facts };
     await this.lease.verify();
     const sources = await directory(path.dirname(target), path.basename(target) + '.sources');
-    const old = await this.proof(digest, key);
+    const old = await readObjectProof(this.root, digest, key);
     if (!old) {
       await this.lease.verify();
       const temporary = path.join(sources, `${randomUUID()}.tmp`); const handle = await open(temporary, 'wx');
@@ -141,7 +146,7 @@ export class ObjectStore {
   /** Rechecks existing content against another independently trusted source before recording its own proof. */
   adopt(digest: string, expected: ExpectedArtifact, anchor: TrustAnchor): Promise<ObjectRef> {
     return this.serial(async () => {
-      const facts = definition(expected, anchor); const bytes = await this.verify(this.objectFile(digest), facts.expected, digest);
+      const facts = definition(expected, anchor); const bytes = await this.verify(storedObjectFile(this.root, digest), facts.expected, digest);
       const key = await this.saveProof(digest, facts); const object = { digest, size: bytes.size };
       await this.lease.verify();
       await this.index.remember(key, object); return { ...object, sourceKey: key };
@@ -155,7 +160,7 @@ export class ObjectStore {
       const staging = this.staging(id); await guardDirectory(path.dirname(staging));
       if (!await exists(staging)) throw new ObjectError('INVALID_ARTIFACT');
       const observed = await this.verify(staging, facts.expected);
-      const target = this.objectFile(observed.sha256);
+      const target = storedObjectFile(this.root, observed.sha256);
       await this.lease.verify();
       await directory(path.dirname(path.dirname(target)), observed.sha256.slice(0, 2));
       if (await exists(target)) {
@@ -195,9 +200,9 @@ export class ObjectStore {
           for (const entry of await readdir(sources)) {
             if (entry.endsWith('.tmp')) continue; // Keep incomplete evidence; never infer source trust from it.
             if (!/^[a-f0-9]{64}\.json$/.test(entry)) throw new ObjectError('NEEDS_RECOVERY');
-            const key = entry.slice(0, 64); const proof = await this.proof(digest, key);
+            const key = entry.slice(0, 64); const proof = await readObjectProof(this.root, digest, key);
             if (!proof) throw new ObjectError('NEEDS_RECOVERY');
-            await this.verify(this.objectFile(digest), proof.expected, digest);
+            await this.verify(storedObjectFile(this.root, digest), proof.expected, digest);
             await this.lease.verify(); await this.index.remember(key, { digest, size: proof.expected.size }); count++;
           }
         }
