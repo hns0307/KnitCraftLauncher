@@ -17,6 +17,10 @@ node --test .test-build/tests/microsoft-acceptance.test.js .test-build/tests/onl
 | 凭证 | 插件重开可解密缓存并刷新。模拟失效授权后持久化 `reauth`，重新授权后恢复。登出重开无记录。篡改密文会在静默刷新前失败。 |
 | 脱敏 | 临时 AES-256-GCM 密钥保护测试缓存。注册表、密文字节、公开响应、插件状态及捕获的控制台输出未发现测试凭证。启动预览遮蔽令牌、会话与身份参数，模拟游戏输出只保留固定事件。 |
 
+## Windows 系统加密
+
+Windows CI 的 `pnpm test:workers-runtime` 在临时 profile 中运行[系统加密测试](../../tests/runtime/windows-account-storage.ts)。Electron 的实际 `safeStorage` 通过应用的 `accountSecrets` 加密每次生成的随机缓存。测试检查磁盘注册表和解码后的密文均未包含明文，关闭账号服务后重新打开，验证凭据可解密、刷新处理收到同一份缓存、退出后重开列表为空。测试使用本地身份与权益替身，输出仅含 `windowsAccountStorage` 状态。Windows 通过时值为 `verified`，其他平台返回 `not-windows`。
+
 ## 真实 Microsoft 授权与游戏启动（BLOCKED）
 
 当前 Linux 夹具没有项目获准的公共客户端、授权测试账号和可交互的 Windows 发行环境。按[账号配置说明](../FEATURE_CENTERS.md)准备项目自有且获准访问 Minecraft Java 游戏服务的公共客户端，在移动和桌面应用平台登记 `http://localhost/oauth/callback`，在测试机设置 `OUCL_MICROSOFT_CLIENT_ID`。使用获准且有 Java 游玩权益和 Profile 的测试账号。
