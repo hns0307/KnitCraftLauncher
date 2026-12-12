@@ -32,10 +32,13 @@ test('modern launch retains one argument per value, absolute Windows paths and i
 });
 test('online launch separates Microsoft and Yggdrasil parameters and protects preview secrets', () => {
   const input = sample();
-  input.version.gameArguments.push('--userType', '${user_type}');
+  input.version.gameArguments.push('--userType', '${user_type}', '--xuid', '${auth_xuid}', '--clientId', '${clientid}', '--session', '${auth_session}');
   const microsoft = planLaunch({ ...input, account: { ...input.account, kind: 'microsoft', clientId: id, accessToken: 'private-access', xuid: '12345' } });
   assert.ok(microsoft.args.includes('msa') && microsoft.args.includes('private-access'));
-  assert.ok(!microsoft.redactedPreview.join(' ').includes('private-access'));
+  for (const value of ['private-access', id, id.replaceAll('-', ''), '12345', input.account.gameName]) {
+    assert.ok(microsoft.args.includes(value));
+    assert.ok(!microsoft.redactedPreview.join(' ').includes(value));
+  }
   assert.equal(microsoft.args.filter(value => value.startsWith('-javaagent:')).length, 0);
   const yggdrasil = { ...input.account, kind: 'yggdrasil' as const, accessToken: 'private-provider', agentPath: 'D:\\OUCL identity\\agent.jar',
     apiRoot: 'https://skin.example.org/api/yggdrasil', prefetchedMetadata: 'e30=' };

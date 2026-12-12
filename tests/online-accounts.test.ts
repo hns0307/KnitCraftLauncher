@@ -1,6 +1,7 @@
 
 import assert from 'node:assert/strict';
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { accountVault } from './helpers/account-desktop.js';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -46,19 +47,7 @@ test('Xbox success is followed by a distinct Java entitlement and profile lookup
 test('encrypted Microsoft cache is bound to its account and sign-out survives reopen', async t => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'oucl-online-account-'));
   t.after(() => rm(directory, { force: true, recursive: true }));
-  const key = randomBytes(32);
-  const secrets = {
-    async encrypt(input: string) {
-      const nonce = randomBytes(12);
-      const cipher = createCipheriv('aes-256-gcm', key, nonce);
-      return Buffer.concat([nonce, cipher.update(input), cipher.final(), cipher.getAuthTag()]);
-    },
-    async decrypt(bytes: Buffer) {
-      const cipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12));
-      cipher.setAuthTag(bytes.subarray(-16));
-      return Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]).toString();
-    },
-  };
+  const secrets = accountVault();
   let current: MinecraftLicense = license;
   const make = (): MicrosoftAccounts => new MicrosoftAccounts(directory, secrets, {
     clientId: randomUUID(), configured: true, async signIn() { return auth; },
