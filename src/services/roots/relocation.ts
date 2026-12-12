@@ -8,7 +8,8 @@ import { instanceGameLayout, viewTarget } from '../install/instance-files.js';
 import { restoreInstallMetadata } from '../install/installer.js';
 import { matchesLaunchProjection } from '../install/launch-inputs.js';
 import { ObjectOwnerLease } from '../objects/owner-lease.js';
-import { parseProvenance, sourceKey } from '../objects/provenance.js';
+import { sourceKey } from '../objects/provenance.js';
+import { readObjectProof, storedObjectFile } from '../objects/store.js';
 import type { ResourceRecord } from '../storage/resources.js';
 import { digestFile } from '../workers/hash-session.js';
 import { HashPool } from '../workers/hash-pool.js';
@@ -20,7 +21,12 @@ function mismatch(): never { throw new StorageError('INVALID_RECORD'); }
 function samePath(left: string, right: string): boolean { return path.relative(left, right) === ''; }
 
 async function linkTarget(file: string): Promise<string | undefined> {
-  try { return path.resolve(path.dirname(file), await readlink(file)); }
+  try {
+    const target = await readlink(file);
+    // Published links are absolute. Normalizing an unknown "../" through a link could mask a foreign target.
+    if (!path.isAbsolute(target) || target.split(/[\\/]/).includes('..')) mismatch();
+    return target;
+  }
   catch (error) { if (hasCode(error, 'ENOENT')) return undefined; throw error; }
 }
 
@@ -60,25 +66,22 @@ async function resourceLinks(records: LibraryRecords, previous: Installation, di
       if (!hasCode(error, 'ENOENT')) throw error;
       // Only an interrupted, already staged replacement proves a missing entry was a link.
     }
-    const relative = path.join('store', 'objects', 'sha256', object.digest.slice(0, 2), object.digest);
-    const change: LinkChange = { file, previous: path.join(previous.dataDirectory, relative),
-      target: path.join(directory, relative), type: 'file', resource: item };
+    const change: LinkChange = { file, previous: storedObjectFile(path.join(previous.dataDirectory, 'store'), object.digest),
+      target: storedObjectFile(path.join(directory, 'store'), object.digest), type: 'file', resource: item };
     if (await needsRepair(change)) changes.set(file, change);
   }
 }
 
-async function verifyResourceTarget(change: LinkChange, hashes: HashPool | undefined): Promise<void> {
+async function verifyResourceTarget(store: string, change: LinkChange, hashes: HashPool | undefined): Promise<void> {
   const item = change.resource;
   if (!item) return;
   const object = item.object;
   if (!object || object.size !== item.size || object.sourceKey !== sourceKey(item.spec.expected, item.spec.anchor)) mismatch();
-  const folder = await guardDirectory(change.target + '.sources');
+  if (!samePath(storedObjectFile(store, object.digest), change.target)) mismatch();
+  const proof = await readObjectProof(store, object.digest, object.sourceKey).catch(() => undefined);
+  if (!proof) mismatch();
   const info = await lstat(change.target);
   if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || info.size !== object.size) mismatch();
-  const proof = await readRegular(path.join(folder, object.sourceKey + '.json'), 65536);
-  if (!proof) mismatch();
-  const provenance = parseProvenance(proof);
-  if (provenance.objectDigest !== object.digest || sourceKey(provenance.expected, provenance.anchor) !== object.sourceKey) mismatch();
   const bytes = hashes ? await hashes.hash(change.target, { maximumBytes: object.size })
     : await digestFile(change.target, object.size, () => {});
   if (bytes.size !== object.size || bytes.sha256 !== object.digest || bytes.sha1 !== item.fileId) mismatch();
@@ -122,7 +125,7 @@ export async function planRootRelocation(records: LibraryRecords, previous: Inst
       if (!object) mismatch();
       const view = viewTarget({ layout, assets, libraries }, receipt);
       const file = path.join(view.directory, view.relative);
-      const target = receipt.mode === 'copy' ? file : path.join(store, 'objects', 'sha256', object.digest.slice(0, 2), object.digest);
+      const target = receipt.mode === 'copy' ? file : storedObjectFile(store, object.digest);
       await guardDirectory(path.dirname(target));
       const info = await lstat(target);
       if (!info.isFile() || info.isSymbolicLink() || info.size !== object.size || (receipt.mode === 'copy' && info.nlink !== 1)) mismatch();
@@ -136,12 +139,13 @@ export async function planRootRelocation(records: LibraryRecords, previous: Inst
 export async function repairRootLinks(directory: string, changes: readonly LinkChange[], worker?: string | URL,
   checkAuthorization: () => void = () => {}): Promise<void> {
   if (!changes.length) return;
-  const owner = await ObjectOwnerLease.acquire(path.join(directory, 'store'));
+  const store = await guardDirectory(path.join(directory, 'store'));
+  const owner = await ObjectOwnerLease.acquire(store);
   try {
     // Validate all resource bytes under the store lease before changing the first projection.
     const hashes = worker && changes.some(change => change.resource) ? new HashPool(worker, 1) : undefined;
     try {
-      for (const change of changes) if (change.resource) await verifyResourceTarget(change, hashes);
+      for (const change of changes) if (change.resource) await verifyResourceTarget(store, change, hashes);
     } finally { await hashes?.close(); }
     for (const change of changes) {
       await owner.verify();

@@ -75,7 +75,15 @@ test('foreign resource links, corrupt objects, hard links and mismatched proofs 
   await unlink(file); await symlink(first.target(old), file, 'file');
   await assert.rejects(plan(), { code: 'INVALID_RECORD' });
   assert.equal(await readlink(file), first.target(old));
-  await unlink(file); await symlink(second.target(old), file, 'file');
+  await unlink(file);
+  if (process.platform !== 'win32') {
+    // An unowned relative link can normalize to a familiar absolute target.
+    const relative = path.relative(path.dirname(file), second.target(old));
+    await symlink(relative, file, 'file');
+    await assert.rejects(plan(), { code: 'INVALID_RECORD' });
+    assert.equal(await readlink(file), relative); await unlink(file);
+  }
+  await symlink(second.target(old), file, 'file');
   const changes = await plan(); assert.equal(changes.length, 2);
   await chmod(target, 0o600); await writeFile(target, Buffer.alloc(second.body.length));
   await assert.rejects(repairRootLinks(moved, changes, entry), { code: 'INVALID_RECORD' });
