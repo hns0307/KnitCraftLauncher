@@ -1,7 +1,8 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { temporaryDirectory } from './helpers/installation.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, writeFile, rename, rm, lstat, unlink, symlink } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, lstat, unlink, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { DistributionTransactionService } from '../src/services/distribution/transaction.js';
 import type { DistributionTransactionPorts, DistributionTransactionCheckpoint } from '../src/services/distribution/transaction.js';
@@ -11,9 +12,12 @@ import type { DistributionManifest, DistributionOperation } from '../src/core/di
 import { parseDistributionManifest } from '../src/core/distribution/manifest.js';
 import { DistributionTransactionFiles } from '../src/services/distribution/transaction-files.js';
 
-async function fixture() {
+async function fixture(t: TestContext) {
+  const cleanup = new AsyncDisposableStack();
+  const close = () => cleanup.disposeAsync();
+  t.after(close);
   const parent = path.resolve(process.env.OUCL_TEST_ROOT ?? 'tmp', 'distribution-transactions'); await mkdir(parent, { recursive: true });
-  const base = await mkdtemp(path.join(parent, 'case-')); const game = path.join(base, 'game'); const metadata = path.join(base, 'private'); const artifacts = path.join(base, 'artifacts');
+  const base = await temporaryDirectory(cleanup, 'case-', parent); const game = path.join(base, 'game'); const metadata = path.join(base, 'private'); const artifacts = path.join(base, 'artifacts');
   for (const directory of [game, metadata, artifacts]) await mkdir(directory);
   const rootId = randomUUID(); const instanceId = randomUUID(); let revision = 1; let idle = true; let recovery = false; let receiptAckLost = false;
   const source = async (content: string): Promise<{ sha256: string; size: number }> => {
@@ -45,12 +49,12 @@ async function fixture() {
   }
   return { base, game, metadata, artifacts, ports, source, plan, service: () => new DistributionTransactionService(ports),
     recoverable: () => { recovery = true; }, busy: () => { idle = false; }, changeRevision: () => { revision++; }, loseReceiptAck: () => { receiptAckLost = true; },
-    receipt: () => ports.receipts.read(instanceId), close: () => rm(base, { recursive: true, force: true }) };
+    receipt: () => ports.receipts.read(instanceId), close };
 }
 const errorCode = (code: string) => ({ code });
 
-test('distribution transaction add, replace, remove and keep use private ledger and unique receipt commit', async () => {
-  const f = await fixture();
+test('distribution transaction add, replace, remove and keep use private ledger and unique receipt commit', async t => {
+  const f = await fixture(t);
   try {
     const first = await f.source('first'); const second = await f.source('second');
     await mkdir(path.join(f.game, 'mods')); await writeFile(path.join(f.game, 'mods', 'personal.jar'), 'personal');
@@ -67,8 +71,8 @@ test('distribution transaction add, replace, remove and keep use private ledger 
   } finally { await f.close(); }
 });
 
-test('distribution transaction rejects forged game receipts, owned config edits and rollback publisher sequence', async () => {
-  const f = await fixture();
+test('distribution transaction rejects forged game receipts, owned config edits and rollback publisher sequence', async t => {
+  const f = await fixture(t);
   try {
     const bytes = await f.source('config'); await mkdir(path.join(f.game, 'mods')); await writeFile(path.join(f.game, 'mods', 'local.jar'), 'config');
     const managedId = randomUUID(); await writeFile(path.join(f.game, '.oucl-distribution-receipts.json'), JSON.stringify({ managedId, sha256: bytes.sha256 }));
@@ -81,8 +85,8 @@ test('distribution transaction rejects forged game receipts, owned config edits 
   } finally { await f.close(); }
 });
 
-test('distribution cancellation before receipt commit rolls back published files and retains private bytes', async () => {
-  const f = await fixture(); const controller = new AbortController();
+test('distribution cancellation before receipt commit rolls back published files and retains private bytes', async t => {
+  const f = await fixture(t); const controller = new AbortController();
   try {
     const bytes = await f.source('new'); const plan = f.plan([{ kind: 'add', area: 'mods', path: 'new.jar', artifactId: 'a', ...bytes }]);
     f.ports.checkpoint = async point => { if (point === 'published') controller.abort(); };
@@ -93,8 +97,8 @@ test('distribution cancellation before receipt commit rolls back published files
   } finally { await f.close(); }
 });
 
-test('receipt acknowledgement loss reconciles exact txID and cancellation after commit is too late', async () => {
-  const f = await fixture();
+test('receipt acknowledgement loss reconciles exact txID and cancellation after commit is too late', async t => {
+  const f = await fixture(t);
   try {
     const bytes = await f.source('new'); const plan = f.plan([{ kind: 'add', area: 'resourcepacks', path: 'pack.zip', artifactId: 'a', ...bytes }]);
     f.loseReceiptAck(); const service = f.service(); assert.equal((await service.commit(plan)).phase, 'committed');
@@ -102,8 +106,8 @@ test('receipt acknowledgement loss reconciles exact txID and cancellation after 
   } finally { await f.close(); }
 });
 
-for (const point of ['backed-up', 'published', 'receipt-committed', 'journal-committed'] as const) test(`fresh distribution service recovers durable ${point} crash from exact journal proofs`, async () => {
-  const f = await fixture();
+for (const point of ['backed-up', 'published', 'receipt-committed', 'journal-committed'] as const) test(`fresh distribution service recovers durable ${point} crash from exact journal proofs`, async t => {
+  const f = await fixture(t);
   try {
     const old = await f.source('old'); const fresh = await f.source('fresh');
     await f.service().commit(f.plan([{ kind: 'add', area: 'mods', path: 'owned.jar', artifactId: 'a', ...old }]));
@@ -120,8 +124,8 @@ for (const point of ['backed-up', 'published', 'receipt-committed', 'journal-com
   } finally { await f.close(); }
 });
 
-test('cancellation arriving after receipt publication cannot roll back committed files', async () => {
-  const f = await fixture(); const controller = new AbortController();
+test('cancellation arriving after receipt publication cannot roll back committed files', async t => {
+  const f = await fixture(t); const controller = new AbortController();
   try {
     const bytes = await f.source('committed'); const plan = f.plan([{ kind: 'add', area: 'mods', path: 'new.jar', artifactId: 'a', ...bytes }]);
     const service = f.service(); f.ports.checkpoint = async point => {
@@ -132,8 +136,8 @@ test('cancellation arriving after receipt publication cannot roll back committed
   } finally { await f.close(); }
 });
 
-test('rolled-back journal crash recovery releases only the proven original lease', async () => {
-  const f = await fixture(); const controller = new AbortController();
+test('rolled-back journal crash recovery releases only the proven original lease', async t => {
+  const f = await fixture(t); const controller = new AbortController();
   try {
     const bytes = await f.source('new'); const plan = f.plan([{ kind: 'add', area: 'mods', path: 'new.jar', artifactId: 'a', ...bytes }]);
     f.ports.checkpoint = async point => { if (point === 'published') controller.abort(); if (point === 'journal-rolled-back') throw new SimulatedDistributionCrash(); };
@@ -145,8 +149,8 @@ test('rolled-back journal crash recovery releases only the proven original lease
   } finally { await f.close(); }
 });
 
-test('terminal recovery preserves foreign leases and refuses an unrecognized ledger commit', async () => {
-  const f = await fixture();
+test('terminal recovery preserves foreign leases and refuses an unrecognized ledger commit', async t => {
+  const f = await fixture(t);
   try {
     const bytes = await f.source('new'); const plan = f.plan([{ kind: 'add', area: 'mods', path: 'new.jar', artifactId: 'a', ...bytes }]);
     f.ports.checkpoint = async point => { if (point === 'journal-committed') throw new SimulatedDistributionCrash(); };
@@ -160,8 +164,8 @@ test('terminal recovery preserves foreign leases and refuses an unrecognized led
   } finally { await f.close(); }
 });
 
-test('lost journal acknowledgements reconcile exact durable records without publishing twice', async () => {
-  const f = await fixture();
+test('lost journal acknowledgements reconcile exact durable records without publishing twice', async t => {
+  const f = await fixture(t);
   try {
     const write = f.ports.journals.write; let lost = false;
     f.ports.journals.write = async (...args) => { const saved = await write(...args); if (!lost) { lost = true; throw new Error('TIMEOUT'); } return saved; };
@@ -171,8 +175,8 @@ test('lost journal acknowledgements reconcile exact durable records without publ
   } finally { await f.close(); }
 });
 
-test('lease replacement during staging stops before publication and preserves the foreign lease', async () => {
-  const f = await fixture();
+test('lease replacement during staging stops before publication and preserves the foreign lease', async t => {
+  const f = await fixture(t);
   try {
     const bytes = await f.source('new'); const plan = f.plan([{ kind: 'add', area: 'mods', path: 'new.jar', artifactId: 'a', ...bytes }]);
     f.ports.checkpoint = async point => { if (point === 'staged') await writeFile(path.join(f.game, 'oucl.session.lock'), 'foreign-owner'); };
@@ -183,8 +187,8 @@ test('lease replacement during staging stops before publication and preserves th
   } finally { await f.close(); }
 });
 
-test('in-place external changes to a published inode are retained instead of rolled back', async () => {
-  const f = await fixture();
+test('in-place external changes to a published inode are retained instead of rolled back', async t => {
+  const f = await fixture(t);
   try {
     const bytes = await f.source('new'); const plan = f.plan([{ kind: 'add', area: 'mods', path: 'new.jar', artifactId: 'a', ...bytes }]);
     f.ports.checkpoint = async point => { if (point === 'published') { await writeFile(path.join(f.game, 'mods', 'new.jar'), 'external-in-place'); throw new Error('interrupted'); } };
@@ -193,8 +197,8 @@ test('in-place external changes to a published inode are retained instead of rol
   } finally { await f.close(); }
 });
 
-test('external replacement during a crashed publication is preserved with needsRecovery and lease evidence', async () => {
-  const f = await fixture();
+test('external replacement during a crashed publication is preserved with needsRecovery and lease evidence', async t => {
+  const f = await fixture(t);
   try {
     const bytes = await f.source('owned'); const plan = f.plan([{ kind: 'add', area: 'mods', path: 'new.jar', artifactId: 'a', ...bytes }]);
     f.ports.checkpoint = async point => { if (point === 'published') throw new SimulatedDistributionCrash(); };
@@ -208,8 +212,8 @@ test('external replacement during a crashed publication is preserved with needsR
   } finally { await f.close(); }
 });
 
-test('existing game lease, live sessions and changed target revision block distribution mutation', async () => {
-  const f = await fixture();
+test('existing game lease, live sessions and changed target revision block distribution mutation', async t => {
+  const f = await fixture(t);
   try {
     const bytes = await f.source('new'); const operations: DistributionOperation[] = [{ kind: 'add', area: 'mods', path: 'new.jar', artifactId: 'a', ...bytes }];
     await writeFile(path.join(f.game, 'oucl.session.lock'), 'foreign-owner');
@@ -221,8 +225,8 @@ test('existing game lease, live sessions and changed target revision block distr
   } finally { await f.close(); }
 });
 
-test('unknown journal versions and tampered lease/pending/manifest proof stop recovery before file access', async () => {
-  const f = await fixture();
+test('unknown journal versions and tampered lease/pending/manifest proof stop recovery before file access', async t => {
+  const f = await fixture(t);
   try {
     const bytes = await f.source('new'); const plan = f.plan([{ kind: 'add', area: 'mods', path: 'new.jar', artifactId: 'a', ...bytes }]);
     f.ports.checkpoint = async (point: DistributionTransactionCheckpoint) => { if (point === 'staged') throw new SimulatedDistributionCrash(); };
@@ -237,8 +241,8 @@ test('unknown journal versions and tampered lease/pending/manifest proof stop re
   } finally { await f.close(); }
 });
 
-test('recovery refuses a replacement game-directory inode even with matching persisted token and file bytes', async () => {
-  const f = await fixture();
+test('recovery refuses a replacement game-directory inode even with matching persisted token and file bytes', async t => {
+  const f = await fixture(t);
   try {
     const bytes = await f.source('root-bound'); const plan = f.plan([{ kind: 'add', area: 'mods', path: 'new.jar', artifactId: 'a', ...bytes }]);
     f.ports.checkpoint = async point => { if (point === 'staged') throw new SimulatedDistributionCrash(); };
@@ -254,8 +258,8 @@ test('recovery refuses a replacement game-directory inode even with matching per
   } finally { await f.close(); }
 });
 
-test('linked target ancestors are never followed by the transaction', async () => {
-  const f = await fixture();
+test('linked target ancestors are never followed by the transaction', async t => {
+  const f = await fixture(t);
   try {
     const external = path.join(f.base, 'external'); await mkdir(external); await writeFile(path.join(external, 'sentinel'), 'preserve');
     await symlink(external, path.join(f.game, 'mods'), process.platform === 'win32' ? 'junction' : 'dir');
@@ -265,8 +269,8 @@ test('linked target ancestors are never followed by the transaction', async () =
   } finally { await f.close(); }
 });
 
-test('cancellation signal reaches artifact work through the transaction local cancel controller', async () => {
-  const f = await fixture(); let enter!: () => void; let release!: () => void;
+test('cancellation signal reaches artifact work through the transaction local cancel controller', async t => {
+  const f = await fixture(t); let enter!: () => void; let release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; }); const finished = new Promise<void>(resolve => { release = resolve; });
   try {
     const bytes = await f.source('cancel-artifact'); const plan = f.plan([{ kind: 'add', area: 'mods', path: 'new.jar', artifactId: 'a', ...bytes }]);
@@ -280,8 +284,8 @@ test('cancellation signal reaches artifact work through the transaction local ca
   } finally { await f.close(); }
 });
 
-test('cancelled artifact late success cannot start a new copy or persist a journal', async () => {
-  const f = await fixture(); let enter!: () => void; let release!: () => void;
+test('cancelled artifact late success cannot start a new copy or persist a journal', async t => {
+  const f = await fixture(t); let enter!: () => void; let release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; }); const finished = new Promise<void>(resolve => { release = resolve; });
   try {
     const bytes = await f.source('late-artifact'); const plan = f.plan([{ kind: 'add', area: 'mods', path: 'new.jar', artifactId: 'a', ...bytes }]);
@@ -300,8 +304,8 @@ test('cancelled artifact late success cannot start a new copy or persist a journ
   } finally { await f.close(); }
 });
 
-test('cancellation after receipt commit starts cannot interrupt its acknowledgement or committed cleanup', async () => {
-  const f = await fixture(); const controller = new AbortController(); let enter!: () => void; let release!: () => void;
+test('cancellation after receipt commit starts cannot interrupt its acknowledgement or committed cleanup', async t => {
+  const f = await fixture(t); const controller = new AbortController(); let enter!: () => void; let release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; }); const settled = new Promise<void>(resolve => { release = resolve; });
   try {
     const bytes = await f.source('commit-in-flight'); const plan = f.plan([{ kind: 'add', area: 'mods', path: 'new.jar', artifactId: 'a', ...bytes }]);
