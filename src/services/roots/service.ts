@@ -11,7 +11,7 @@ import type { RootCode, RootSelection, RootSummary } from '../../shared/contract
 import { planRootRelocation, repairRootLinks } from './relocation.js';
 
 type Repository = Pick<StorageClient, 'readInstallation' | 'createInstallation' | 'relocateInstallation'
-  | 'readInstances' | 'readInstance' | 'readModTransaction'>;
+  | 'readInstances' | 'readInstance' | 'readModTransaction' | 'readResources'>;
 type SelectDirectory = (relocating: boolean) => Promise<string | undefined>;
 
 /** Fixed root failure; selected paths and OS exception strings never enter IPC. */
@@ -25,7 +25,8 @@ function chosen(rootId: string): RootSelection { return { selection: 'chosen', r
 export class RootService {
   private choosing: Promise<RootSelection> | undefined;
   constructor(private readonly repository: Repository, private readonly protectedDirectories: readonly string[],
-    private readonly reserveRelocation: () => (() => void) | undefined = () => () => {}) {}
+    private readonly reserveRelocation: () => (() => void) | undefined = () => () => {},
+    private readonly worker?: string | URL) {}
 
   private async available(root: Installation): Promise<boolean> {
     try {
@@ -88,7 +89,9 @@ export class RootService {
         if (await this.available(existing.data)) return chosen(existing.data.rootId);
         await this.probe(directory);
         if (!authorized()) throw new RootError('INVALID_SENDER');
-        await repairRootLinks(directory, changes);
+        await repairRootLinks(directory, changes, this.worker, () => {
+          if (!authorized()) throw new RootError('INVALID_SENDER');
+        });
         if (await this.available(existing.data)) return chosen(existing.data.rootId);
         await guardDirectory(path.join(directory, 'roots', existing.data.rootId));
         if (!authorized()) throw new RootError('INVALID_SENDER');
