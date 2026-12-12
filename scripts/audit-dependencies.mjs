@@ -39,7 +39,11 @@ await measure(installed);
 const allowed = new Set(['MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'CC0-1.0', '0BSD', 'BlueOak-1.0.0', '(MIT OR Apache-2.0)', '(MIT AND Zlib)']);
 const all = [...packages.values()].sort((a,b) => a.name.localeCompare(b.name));
 // These reviewed MPL packages are build-only Vite dependencies, not app payload.
-const reviewedBuildOnly = new Set(['lightningcss@1.33.0', 'lightningcss-win32-x64-msvc@1.33.0']);
+const reviewedBuildOnly = new Set([
+  'lightningcss@1.33.0',
+  'lightningcss-win32-x64-msvc@1.33.0',
+  'lightningcss-linux-x64-gnu@1.33.0',
+]);
 const unknown = all.filter(item => typeof item.license !== 'string'
   || (!allowed.has(item.license) && !(item.license === 'MPL-2.0' && reviewedBuildOnly.has(`${item.name}@${item.version}`))));
 if (all.length === 0) throw new Error('NO_INSTALLED_PACKAGE_EVIDENCE');
