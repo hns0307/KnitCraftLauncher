@@ -102,6 +102,7 @@ try {
   }
   await smoke('restart');
   if (edition.id === 'standard' && environment.OUCL_SMOKE_OFFLINE === '1') {
+    await run(process.execPath, [path.resolve('scripts/loader-local-smoke.mjs')], environment);
     for (const selection of ['choose', 'restore', 'reordered', 'not-ready', 'missing-account', 'missing-instance']) {
       await run(electron, [...flags, path.resolve('scripts/electron-smoke.cjs')], { ...environment, OUCL_SMOKE_SELECTION: selection });
     }
