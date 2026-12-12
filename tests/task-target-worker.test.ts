@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, unlink } from 'node:fs/promises';
+import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { StorageClient } from '../src/services/workers/storage-client.js';
 import { ModTaskService } from '../src/services/mods/tasks.js';
@@ -9,6 +9,7 @@ import { parseReply, parseStorageRequest } from '../src/services/workers/protoco
 import { modReadyInstance } from './fixtures/mod-ready-instance.js';
 import { modPlanDigest, modPlanInputDigest } from '../src/services/mods/plan-identity.js';
 import type { ModInstallPlan, ModPayloads } from '../src/shared/contracts/mods.js';
+import { temporaryDirectory, METADATA_ONLY_DIRECTORY } from './helpers/installation.js';
 
 const entry = new URL('../src/services/workers/entry.js', import.meta.url);
 const rootId = '00000000-0000-4000-8000-000000000001';
@@ -22,13 +23,12 @@ test('ready feature is optional and strict; target requests are bounded', () => 
   assert.throws(() => parseStorageRequest({ version: 1, id: randomUUID(), command: { kind: 'mod-targets:read', rootId, rootRevision: 1, instanceId: a, kinds: ['mod-check', 'mod-check'] } }));
 });
 
-test('worker proves per-instance Mod targets after reopening and fails closed on orphaned admission', async () => {
-  const base = await mkdtemp(path.resolve('tmp', 'oucl-targets-')); const metadata = path.join(base, 'metadata'); const games = path.join(base, 'games');
-  await mkdir(metadata); await mkdir(games);
+test('worker proves per-instance Mod targets after reopening and fails closed on orphaned admission', async t => {
+  const metadata = await temporaryDirectory(t, 'oucl-targets-');
   let client = await StorageClient.open(entry, metadata);
   try {
     assert.equal(client.supportsModTargets, true);
-    await client.createInstallation({ rootId, dataDirectory: games });
+    await client.createInstallation({ rootId, dataDirectory: METADATA_ONLY_DIRECTORY });
     await client.writeInstance(a, 0, modReadyInstance(rootId, a)); await client.writeInstance(b, 0, modReadyInstance(rootId, b));
     const rows = [];
     for (const instanceId of [a, b]) {
@@ -48,11 +48,11 @@ test('worker proves per-instance Mod targets after reopening and fails closed on
   } finally { await client.close(); }
 });
 
-test('worker derives Mod installation targets from each immutable confirmed plan after restart', async () => {
-  const base = await mkdtemp(path.resolve('tmp', 'oucl-install-targets-')); const metadata = path.join(base, 'metadata'); const games = path.join(base, 'games');
-  await mkdir(metadata); await mkdir(games); let client = await StorageClient.open(entry, metadata);
+test('worker derives Mod installation targets from each immutable confirmed plan after restart', async t => {
+  const metadata = await temporaryDirectory(t, 'oucl-install-targets-');
+  let client = await StorageClient.open(entry, metadata);
   try {
-    await client.createInstallation({ rootId, dataDirectory: games });
+    await client.createInstallation({ rootId, dataDirectory: METADATA_ONLY_DIRECTORY });
     const ids: string[] = []; const planRequests: string[] = [];
     for (const instanceId of [a, b]) {
       await client.writeInstance(instanceId, 0, modReadyInstance(rootId, instanceId));
@@ -75,13 +75,13 @@ test('worker derives Mod installation targets from each immutable confirmed plan
   } finally { await client.close(); }
 });
 
-test('target read waits through the actual SQL admission to Mod index commit gap', async () => {
-  const base = await mkdtemp(path.resolve('tmp', 'oucl-admission-gap-')); const metadata = path.join(base, 'metadata'); const games = path.join(base, 'games');
-  await mkdir(metadata); await mkdir(games); const client = await StorageClient.open(entry, metadata);
+test('target read waits through the actual SQL admission to Mod index commit gap', async t => {
+  const metadata = await temporaryDirectory(t, 'oucl-admission-gap-');
+  const client = await StorageClient.open(entry, metadata);
   let release!: () => void; let entered!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; }); const paused = new Promise<void>(resolve => { entered = resolve; });
   try {
-    await client.createInstallation({ rootId, dataDirectory: games }); const record = modReadyInstance(rootId, a);
+    await client.createInstallation({ rootId, dataDirectory: METADATA_ONLY_DIRECTORY }); const record = modReadyInstance(rootId, a);
     await client.writeInstance(a, 0, record); await client.writeInstances(0, { items: [record.summary] });
     const write = client.writeModJobs.bind(client); let first = true;
     client.writeModJobs = async (revision, data) => { if (first) { first = false; entered(); await gate; } return write(revision, data); };

@@ -15,8 +15,9 @@ import { HashPool } from '../src/services/workers/hash-pool.js';
 import { sourceKey } from '../src/services/objects/provenance.js';
 import type { TrustAnchor } from '../src/services/objects/provenance.js';
 import type { ExpectedArtifact } from '../src/core/download/integrity.js';
+import { windowsOwner } from './helpers/platform.js';
 
-const windows = { skip: process.platform !== 'win32', timeout: 15000 };
+const windows = { ...windowsOwner, timeout: 15000 };
 const entry = new URL('../src/services/workers/entry.js', import.meta.url);
 const bytes = Buffer.from('object owner checkpoint fixture');
 const sha256 = createHash('sha256').update(bytes).digest('hex');

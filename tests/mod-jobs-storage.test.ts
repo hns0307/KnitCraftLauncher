@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { StorageClient } from '../src/services/workers/storage-client.js';
@@ -12,6 +11,7 @@ import type { ModJobs, StoredModReport } from '../src/services/storage/mod-jobs.
 import type { ModReport } from '../src/shared/contracts/mods-report.js';
 import { isModPayload, isModData, isModResult, modFailure } from '../src/shared/contracts/mods.js';
 import { parseStorageRequest } from '../src/services/workers/protocol.js';
+import { temporaryDirectory } from './helpers/installation.js';
 const entry = new URL('../src/services/workers/entry.js', import.meta.url);
 const rootId = '00000000-0000-4000-8000-000000000001'; const instanceId = '00000000-0000-4000-8000-000000000002';
 const report = (): ModReport => ({ formatVersion: 1, instanceId, instanceRevision: 1, fingerprint: 'a'.repeat(64), checkedAt: '2026-10-26T00:00:00.000Z',
@@ -32,8 +32,8 @@ test('Mod requests and responses admit only controlled instance/task identities 
   assert.equal(isModResult({ ...failure, error: { code: 'RAW_STACK', message: 'private' } }, requestId, 'mods:check'), false);
 });
 
-test('real worker durably saves Mod jobs and immutable reports, preserving task identity across restart', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'oucl-mod-jobs-')); let storage = await StorageClient.open(entry, root);
+test('real worker durably saves Mod jobs and immutable reports, preserving task identity across restart', async t => {
+  const root = await temporaryDirectory(t, 'oucl-mod-jobs-'); let storage = await StorageClient.open(entry, root);
   const requestId = randomUUID(); let taskId!: string;
   try {
     const task = await storage.accept(rootId, requestId, 'mod-check', 'a'.repeat(64)); taskId = task.taskId;
@@ -56,8 +56,8 @@ test('real worker durably saves Mod jobs and immutable reports, preserving task 
   } finally { await storage.close(); }
 });
 
-test('unknown future Mod formats stop typed IO and remain byte-for-byte intact', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'oucl-mod-future-')); const taskId = randomUUID();
+test('unknown future Mod formats stop typed IO and remain byte-for-byte intact', async t => {
+  const root = await temporaryDirectory(t, 'oucl-mod-future-'); const taskId = randomUUID();
   const store = await RecordStore.open(root);
   try {
     await store.recover();

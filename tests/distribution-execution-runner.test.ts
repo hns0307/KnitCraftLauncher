@@ -9,8 +9,8 @@ import type { DistributionSettlementPorts } from '../src/services/distribution/s
 import { DistributionTransactionError } from '../src/services/distribution/transaction-record.js';
 import { admittedExecutionFixture } from './helpers/distribution-admitted-execution-fixture.js';
 import { localJar } from './helpers/distribution-local-domain-fixture.js';
+import { nativeDistribution as WINDOWS } from './helpers/platform.js';
 
-const WINDOWS = { skip: process.platform !== 'win32' || process.arch !== 'x64' };
 function gate() {
   let enter!: () => void; let release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; }); const settled = new Promise<void>(resolve => { release = resolve; });

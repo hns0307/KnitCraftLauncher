@@ -17,6 +17,7 @@ import { restoreInstallMetadata } from '../src/services/install/installer.js';
 import { hasCode } from '../src/services/storage/files.js';
 import { modZip } from './fixtures/mod-zip.js';
 import { modReadyInstance } from './fixtures/mod-ready-instance.js';
+import { windowsInstallation } from './helpers/platform.js';
 
 test('Web addresses require public HTTPS DNS names and tab display omits query and fragment', () => {
   assert.equal(websiteUrl('example.com/view?state=secret#token', true)?.href, 'https://example.com/view?state=secret#token');
@@ -146,7 +147,7 @@ test('download admission rejects forbidden URL and size, then stages pending use
   } finally { await manager.close(); }
 });
 
-test('resourcepack import obeys the game lease and cannot replace existing bytes', async t => {
+test('resourcepack import obeys the game lease and cannot replace existing bytes', windowsInstallation, async t => {
   const workspace = path.resolve(process.env.OUCL_SOURCE_ROOT ?? process.cwd());
   const directory = await mkdtemp(path.join(workspace, '.oucl-web-addon-'));
   t.after(async () => {

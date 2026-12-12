@@ -1,7 +1,8 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises';
+import { readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { StorageClient } from '../src/services/workers/storage-client.js';
@@ -17,6 +18,7 @@ import type { StoredTask } from '../src/services/storage/tasks.js';
 import { createExecution } from '../src/core/task/machine.js';
 import { instanceFailure } from '../src/shared/contracts/instances.js';
 import { modReadyInstance } from './fixtures/mod-ready-instance.js';
+import { temporaryDirectory, METADATA_ONLY_DIRECTORY } from './helpers/installation.js';
 
 const entry = new URL('../src/services/workers/entry.js', import.meta.url);
 const rootId = '00000000-0000-4000-8000-000000000001';
@@ -41,14 +43,12 @@ function planFor(instanceId: string, requestId: string): StoredModPlan {
   return { formatVersion: 1, rootId, requestId, payloadDigest: modPlanInputDigest(input), input,
     plan: { ...body, planId: modPlanDigest(body) }, status: 'preview' };
 }
-async function fixture() {
-  await mkdir(path.resolve('tmp'), { recursive: true });
-  const base = await mkdtemp(path.resolve('tmp', 'acceptance-targets-')); const metadata = path.join(base, 'metadata');
-  const games = path.join(base, 'games'); await mkdir(metadata); await mkdir(games);
+async function fixture(t: TestContext) {
+  const metadata = await temporaryDirectory(t, 'acceptance-targets-');
   const client = await StorageClient.open(entry, metadata);
   const plans: string[] = []; const tasks: string[] = [];
   try {
-    await client.createInstallation({ rootId, dataDirectory: games });
+    await client.createInstallation({ rootId, dataDirectory: METADATA_ONLY_DIRECTORY });
     for (const instanceId of [a, b]) {
       await client.writeInstance(instanceId, 0, modReadyInstance(rootId, instanceId));
       const id = randomUUID(), plan = planFor(instanceId, id); plans.push(id);
@@ -60,8 +60,8 @@ async function fixture() {
 }
 
 test('acceptance real worker/SQLite: missing or externally changed A plan blocks the complete B install domain', async t => {
-  for (const mode of ['missing', 'changed'] as const) await t.test(mode, async () => {
-    const f = await fixture(), file = path.join(f.metadata, `mod-plan-${f.plans[0]}.json`);
+  for (const mode of ['missing', 'changed'] as const) await t.test(mode, async child => {
+    const f = await fixture(child), file = path.join(f.metadata, `mod-plan-${f.plans[0]}.json`);
     // Change after startup so this exercises read-time proof rather than startup recovery alone.
     const client = await StorageClient.open(entry, f.metadata);
     try {
@@ -73,8 +73,8 @@ test('acceptance real worker/SQLite: missing or externally changed A plan blocks
 
 test('acceptance real worker/SQLite: journal-consistent future format, cross-root and mismatched confirmation evidence fail closed', async t => {
   const modes = ['future-envelope', 'future-plan', 'cross-root', 'request-mismatch', 'digest-mismatch', 'foreign-instance'] as const;
-  for (const mode of modes) await t.test(mode, async () => {
-    const f = await fixture(), recordId = mode === 'foreign-instance' ? `instance-${b}` : `mod-plan-${f.plans[0]}`;
+  for (const mode of modes) await t.test(mode, async child => {
+    const f = await fixture(child), recordId = mode === 'foreign-instance' ? `instance-${b}` : `mod-plan-${f.plans[0]}`;
     const file = path.join(f.metadata, `${recordId}.json`);
     const envelope = JSON.parse(await readFile(file, 'utf8')) as RecordEnvelope<StoredModPlan>;
     if (mode === 'future-envelope') (envelope as unknown as { schemaVersion: number }).schemaVersion = 2;
@@ -107,12 +107,12 @@ test('acceptance real worker/SQLite: journal-consistent future format, cross-roo
 });
 
 test('acceptance real worker: controlled target-clock crossing 2000ms returns TIMEOUT and keeps worker alive', async t => {
-  const f = await fixture(); const wrapper = path.join(f.metadata, 'target-clock.mjs');
+  const f = await fixture(t); const wrapper = path.join(f.metadata, 'target-clock.mjs');
   // Inject only the clock used by the production target reader; production source and IO remain unchanged.
   await writeFile(wrapper, `const originalNow=Date.now; let reads=0;
     Date.now=()=>{ if(new Error().stack?.includes('mod-targets.js')) return 100000+(++reads>=3?2001:0); return originalNow(); };
     await import(${JSON.stringify(entry.href)});`);
-  const client = await StorageClient.open(new URL(`file:///${wrapper.replaceAll('\\', '/')}`), f.metadata);
+  const client = await StorageClient.open(pathToFileURL(wrapper), f.metadata);
   try {
     await assert.rejects(client.readModTargets(query), { code: 'TIMEOUT' });
     assert.equal((await client.readInstallation())?.data.rootId, rootId);

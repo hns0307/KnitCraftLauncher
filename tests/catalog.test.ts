@@ -1,9 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { isOfficialMetadataUrl, parseManifest } from '../src/core/version/manifest.js';
 import { CatalogService } from '../src/services/catalog/service.js';
 import { CatalogError, MANIFEST_URL, OfficialMetadataReader } from '../src/services/catalog/transport.js';
@@ -19,6 +16,7 @@ import { createPluginBridges } from '../src/ipc/plugin-bridges.js';
 import catalogManifest from '../src/plugins/catalog/manifest.js';
 import type { CatalogBridge } from '../src/shared/contracts/catalog.js';
 import { readCatalogView } from '../src/ui/version-catalog.js';
+import { temporaryDirectory } from './helpers/installation.js';
 
 const stamp = '2026-10-24T00:00:00.000Z'; const now = Date.parse(stamp);
 const descriptor = { id: '1.21.1', mainClass: 'net.minecraft.client.main.Main', javaVersion: { majorVersion: 21 },
@@ -206,13 +204,13 @@ test('catalog IPC rejects paths/URLs and invalid senders before network access, 
   const failed = await handleCatalog(input, true, trace, async () => { throw new CatalogError('UNTRUSTED_MANIFEST'); }); assert.ok(isCatalogResult(failed, id));
 });
 
-test('official catalog cache persists through real SQLite/JSON worker restart', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'oucl-catalog-'));
+test('official catalog cache persists through real SQLite/JSON worker restart', async t => {
+  const root = await temporaryDirectory(t, 'oucl-catalog-');
   let client = await StorageClient.open(new URL('../src/services/workers/entry.js', import.meta.url), root);
   try {
     await new CatalogService(new OfficialMetadataReader(request), client, () => now).list({ channel: 'release', limit: 20 });
     await client.close(); client = await StorageClient.open(new URL('../src/services/workers/entry.js', import.meta.url), root);
     const restored = await new CatalogService(new OfficialMetadataReader(async () => { throw new Error('must use fresh cache'); }), client, () => now + 1).list({ channel: 'release', limit: 20 });
     assert.equal(restored.cached, true); assert.equal(restored.page.items.length, 2); assert.equal(restored.fetchedAt, stamp);
-  } finally { await client.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { await client.close(); }
 });

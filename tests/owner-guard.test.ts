@@ -8,8 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OwnerGuard } from '../src/services/storage/owner-guard.js';
 import { RecordStore } from '../src/services/storage/records.js';
-
-const windows = { skip: process.platform !== 'win32' };
+import { windowsOwner as windows } from './helpers/platform.js';
 
 test('guard retains compatibility marker and rejects a competing writer', windows, async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'oucl-owner-'));

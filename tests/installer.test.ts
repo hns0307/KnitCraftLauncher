@@ -1,8 +1,7 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { crc32 } from 'node:zlib';
 import { StorageClient } from '../src/services/workers/storage-client.js';
@@ -25,6 +24,8 @@ import { HashPool } from '../src/services/workers/hash-pool.js';
 import { NativeExtractor } from '../src/services/workers/native-extractor.js';
 import { FileViewService } from '../src/services/install/file-views.js';
 import { verifyLaunchInputs } from '../src/services/install/launch-inputs.js';
+import { windowsInstallation } from './helpers/platform.js';
+import { installationFixture } from './helpers/installation.js';
 
 const entry = new URL('../src/services/workers/entry.js', import.meta.url);
 const rootId = '00000000-0000-4000-8000-000000000001';
@@ -41,11 +42,10 @@ function nativeJar(): Buffer {
   return Buffer.concat([local, name, body, central, name, end]);
 }
 type MetadataLoaderKind = 'fabric' | 'quilt';
-async function fixture(loaderKind: MetadataLoaderKind = 'fabric', minecraftVersion = 'fixture',
+async function fixture(t: TestContext, loaderKind: MetadataLoaderKind = 'fabric', minecraftVersion = 'fixture',
   loaderVersion = loaderKind === 'fabric' ? '0.20.1' : '0.29.2', javaMajor = 17) {
-  const root = await mkdtemp(path.join(tmpdir(), 'oucl-installer-')); const metadataDirectory = path.join(root, 'metadata'); const dataDirectory = path.join(root, 'games');
-  await mkdir(metadataDirectory); await mkdir(dataDirectory); const storage = await StorageClient.open(entry, metadataDirectory);
-  await storage.createInstallation({ rootId, dataDirectory });
+  const { base: root, metadata: metadataDirectory, games: dataDirectory, storage, cleanup, close } =
+    await installationFixture(t, entry, rootId, 'oucl-installer-');
   const bodies = new Map<string, Buffer>();
   const artifact = (name: string, bytes: Buffer, native = false) => {
     const url = `https://libraries.minecraft.net/fixture/${name}${native ? '-natives-windows' : ''}.jar`;
@@ -85,6 +85,7 @@ async function fixture(loaderKind: MetadataLoaderKind = 'fabric', minecraftVersi
   const originalFetch = globalThis.fetch; let requests = 0; let delayed = false;
   let notifyFetchStarted: (() => void) | undefined;
   const fetchStarted = new Promise<void>(resolve => { notifyFetchStarted = resolve; });
+  cleanup.defer(() => { globalThis.fetch = originalFetch; });
   globalThis.fetch = async (url, options) => {
     requests++; notifyFetchStarted?.(); notifyFetchStarted = undefined;
     if (offline) throw new Error('fixture network disabled');
@@ -107,10 +108,11 @@ async function fixture(loaderKind: MetadataLoaderKind = 'fabric', minecraftVersi
   const createService = (repository: StorageClient): InstallerService => new InstallerService(repository, entry,
     new InstallMetadataService(new CatalogService(reader, repository), reader), createLoaderMetadata(repository));
   const service = createService(storage);
+  cleanup.defer(() => service.close());
   return { root, storage, service, createService, metadataDirectory, dataDirectory, indexHash, requests: () => requests,
     metadataRequests: () => metadataRequests, waitForFetch: () => fetchStarted, delay: () => { delayed = true; }, resume: () => { delayed = false; },
     offline: () => { offline = true; },
-    async close() { await service.close(); globalThis.fetch = originalFetch; await storage.close(); assert.equal(path.dirname(root), path.resolve(tmpdir())); assert.ok(path.basename(root).startsWith('oucl-installer-')); await rm(root, { recursive: true, force: true }); } };
+    close };
 }
 async function finished(service: InstallerService, taskId: string) {
   const deadline = Date.now() + 15000;
@@ -123,8 +125,8 @@ async function finished(service: InstallerService, taskId: string) {
 }
 const input = { rootId, mcVersionId: 'fixture', displayName: 'First instance', isolation: 'on' as const };
 
-test('actual installer commits vanilla 1.20.1 with Java 17 and reuses shared files across a second instance', async () => {
-  const f = await fixture('fabric', '1.20.1');
+test('actual installer commits vanilla 1.20.1 with Java 17 and reuses shared files across a second instance', windowsInstallation, async t => {
+  const f = await fixture(t, 'fabric', '1.20.1');
   const vanilla = { ...input, mcVersionId: '1.20.1' };
   try {
     const accepted = await f.service.create(request(10), vanilla); assert.deepEqual(await f.service.create(request(10), vanilla), accepted);
@@ -159,8 +161,8 @@ test('actual installer commits vanilla 1.20.1 with Java 17 and reuses shared fil
   } finally { await f.close(); }
 });
 
-test('installer refuses Minecraft 26.1 with Java 25 before accepting a task or transferring an artifact', async () => {
-  const f = await fixture('fabric', '26.1', '0.20.1', 25);
+test('installer refuses Minecraft 26.1 with Java 25 before accepting a task or transferring an artifact', async t => {
+  const f = await fixture(t, 'fabric', '26.1', '0.20.1', 25);
   const vanilla = { ...input, mcVersionId: '26.1' };
   const adapter = new InstallerAdapter(f.service, f.storage);
   try {
@@ -174,8 +176,8 @@ test('installer refuses Minecraft 26.1 with Java 25 before accepting a task or t
   } finally { adapter.close(); await f.close(); }
 });
 
-test('Fabric installation uses the same transaction and reopens with its pinned loader plan', async () => {
-  const f = await fixture();
+test('Fabric installation uses the same transaction and reopens with its pinned loader plan', windowsInstallation, async t => {
+  const f = await fixture(t);
   try {
     const accepted = await f.service.createLoader(request(12), { ...input, displayName: 'Fabric instance', loader: { kind: 'fabric', version: '0.20.1' } });
     const completed = await finished(f.service, accepted.taskId); assert.equal(completed.task.execution.state, 'completed'); assert.ok(completed.instance);
@@ -195,8 +197,8 @@ for (const target of [
   { kind: 'fabric' as const, minecraftVersion: '1.20.1', loaderVersion: '0.16.14', mainClass: 'net.fabricmc.loader.impl.launch.knot.KnotClient' },
   { kind: 'quilt' as const, minecraftVersion: '1.20.1', loaderVersion: '0.29.2', mainClass: 'org.quiltmc.loader.impl.launch.knot.KnotClient' }
 ]) {
-  test(`${target.kind} reference target installs privately and reopens without metadata or transfer access`, async () => {
-    const f = await fixture(target.kind, target.minecraftVersion, target.loaderVersion);
+  test(`${target.kind} reference target installs privately and reopens without metadata or transfer access`, windowsInstallation, async t => {
+    const f = await fixture(t, target.kind, target.minecraftVersion, target.loaderVersion);
     try {
       const accepted = await f.service.createLoader(request(80), { rootId, mcVersionId: target.minecraftVersion,
         displayName: `${target.kind} reference`, isolation: 'on', loader: { kind: target.kind, version: target.loaderVersion } });
@@ -225,8 +227,8 @@ for (const target of [
     } finally { await f.close(); }
   });
 
-  test(`${target.kind} cancellation stays unlaunchable and a new request can install the same display name`, async () => {
-    const f = await fixture(target.kind, target.minecraftVersion, target.loaderVersion); f.delay();
+  test(`${target.kind} cancellation stays unlaunchable and a new request can install the same display name`, windowsInstallation, async t => {
+    const f = await fixture(t, target.kind, target.minecraftVersion, target.loaderVersion); f.delay();
     try {
       const loaderInput = { rootId, mcVersionId: target.minecraftVersion, displayName: `${target.kind} cancelled`, isolation: 'on' as const,
         loader: { kind: target.kind, version: target.loaderVersion } };
@@ -241,8 +243,8 @@ for (const target of [
   });
 }
 
-test('request idempotency rejects changed payload and same-name admission never overwrites an instance', async () => {
-  const f = await fixture();
+test('request idempotency rejects changed payload and same-name admission never overwrites an instance', windowsInstallation, async t => {
+  const f = await fixture(t);
   try {
     const first = f.service.create(request(20), input);
     await assert.rejects(f.service.create(request(20), { ...input, displayName: 'Changed' }), { code: 'REVISION_CONFLICT' });
@@ -253,8 +255,8 @@ test('request idempotency rejects changed payload and same-name admission never 
   } finally { await f.close(); }
 });
 
-test('cancelled install stays unready, joins transfers and a new retry can reuse the original display name', async () => {
-  const f = await fixture(); f.delay();
+test('cancelled install stays unready, joins transfers and a new retry can reuse the original display name', windowsInstallation, async t => {
+  const f = await fixture(t); f.delay();
   try {
     const accepted = await f.service.create(request(30), input); await f.service.cancel(rootId, accepted.taskId);
     const cancelled = await finished(f.service, accepted.taskId); assert.equal(cancelled.task.execution.state, 'cancelled'); assert.equal(cancelled.instance?.state, 'cancelled');
@@ -263,8 +265,8 @@ test('cancelled install stays unready, joins transfers and a new retry can reuse
   } finally { await f.close(); }
 });
 
-test('unknown existing shared entries are preserved and leave a recovery state rather than ready', async () => {
-  const f = await fixture();
+test('unknown existing shared entries are preserved and leave a recovery state rather than ready', windowsInstallation, async t => {
+  const f = await fixture(t);
   try {
     const indexes = path.join(f.dataDirectory, 'store', 'views', rootId, 'assets', 'indexes'); await mkdir(indexes, { recursive: true });
     const foreign = path.join(indexes, `fixture-${f.indexHash}.json`);
@@ -293,8 +295,8 @@ async function gameFinished(service: LaunchService, taskId: string) {
   }
   throw new Error('GAME_TASK_TIMEOUT');
 }
-test('installed objects stay owned once while launch tasks, subscriptions, natural exit and session history persist', async () => {
-  const f = await fixture(); const child = new FakeGame(); let game: LaunchService | undefined; let adapter: InstallerAdapter | undefined;
+test('installed objects stay owned once while launch tasks, subscriptions, natural exit and session history persist', windowsInstallation, async t => {
+  const f = await fixture(t); const child = new FakeGame(); let game: LaunchService | undefined; let adapter: InstallerAdapter | undefined;
   try {
     const installed = await f.service.create(request(50), input); const ready = await finished(f.service, installed.taskId); assert.ok(ready.instance);
     const profiles = new ProfileService(f.storage, { probe: async () => measuredJava });
@@ -327,8 +329,8 @@ test('installed objects stay owned once while launch tasks, subscriptions, natur
     finally { await restarted.close(); await restartedInstaller.close(); await reopened.close(); }
   } finally { child.emit('close', 0, null); adapter?.close(); await game?.close(); await f.close(); }
 });
-test('explicit stop is durable, cannot act without confirmation and waits for the actual owned process close', async () => {
-  const f = await fixture(); const child = new FakeGame(); let game: LaunchService | undefined;
+test('explicit stop is durable, cannot act without confirmation and waits for the actual owned process close', windowsInstallation, async t => {
+  const f = await fixture(t); const child = new FakeGame(); let game: LaunchService | undefined;
   try {
     const ready = await finished(f.service, (await f.service.create(request(60), input)).taskId); assert.ok(ready.instance);
     const profiles = new ProfileService(f.storage, { probe: async () => measuredJava }); await profiles.registerJava(measuredJava.executable);
@@ -344,8 +346,8 @@ test('explicit stop is durable, cannot act without confirmation and waits for th
   } finally { child.emit('close', 0, null); await game?.close(); await f.close(); }
 });
 
-test('new inherited isolation captures the saved default and remains stable after settings change and retry', async () => {
-  const f = await fixture();
+test('new inherited isolation captures the saved default and remains stable after settings change and retry', windowsInstallation, async t => {
+  const f = await fixture(t);
   try {
     await f.storage.writeSettings(0, { memoryMiB: 2048, isolationDefault: false });
     const chosen = { ...input, isolation: 'inherit' as const }; const accepted = await f.service.create(request(70), chosen);
@@ -356,9 +358,9 @@ test('new inherited isolation captures the saved default and remains stable afte
   } finally { await f.close(); }
 });
 
-test('launch rejects changed revisions, inventories, native trees, profiles and unknown constraints under the real lease', async () => {
+test('launch rejects changed revisions, inventories, native trees, profiles and unknown constraints under the real lease', windowsInstallation, async t => {
   for (const scenario of ['revision', 'inventory', 'native', 'profile', 'unknown', 'after-permit'] as const) {
-    const f = await fixture(); let game: LaunchService | undefined; let starts = 0; let probes = 0; let verifies = 0;
+    const f = await fixture(t); let game: LaunchService | undefined; let starts = 0; let probes = 0; let verifies = 0;
     let prepared!: Awaited<ReturnType<InstallerService['prepareLaunch']>>;
     try {
       const accepted = await f.service.create(request(80), input); const ready = await finished(f.service, accepted.taskId); assert.ok(ready.instance);
@@ -403,9 +405,9 @@ test('launch rejects changed revisions, inventories, native trees, profiles and 
   }
 });
 
-test('accepted cancellation drains locked verification and a lost commit-permit acknowledgement never spawns', async () => {
+test('accepted cancellation drains locked verification and a lost commit-permit acknowledgement never spawns', windowsInstallation, async t => {
   for (const scenario of ['cancel', 'lost-permit'] as const) {
-    const f = await fixture(); let game: LaunchService | undefined; let release!: () => void; let entered!: () => void; let starts = 0;
+    const f = await fixture(t); let game: LaunchService | undefined; let release!: () => void; let entered!: () => void; let starts = 0;
     const started = new Promise<void>(resolve => { entered = resolve; }); const gate = new Promise<void>(resolve => { release = resolve; });
     let directory = '';
     const originalUpdate = f.storage.update.bind(f.storage);
@@ -438,8 +440,8 @@ test('accepted cancellation drains locked verification and a lost commit-permit 
   }
 });
 
-test('prepared launch final verification succeeds with every materialization and extraction capability disabled', async () => {
-  const f = await fixture(); const hashes = new HashPool(entry); let writes = 0;
+test('prepared launch final verification succeeds with every materialization and extraction capability disabled', windowsInstallation, async t => {
+  const f = await fixture(t); const hashes = new HashPool(entry); let writes = 0;
   try {
     const task = await f.service.create(request(95), input); const ready = await finished(f.service, task.taskId); assert.ok(ready.instance);
     const signal = new AbortController().signal;

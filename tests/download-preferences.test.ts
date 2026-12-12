@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp } from 'node:fs/promises';
-import path from 'node:path';
-import { tmpdir } from 'node:os';
 import { DEFAULT_DOWNLOAD_PREFERENCES, isDownloadPreferences } from '../src/shared/contracts/download-preferences.js';
 import { isProfilePayload, isProfileData } from '../src/shared/contracts/profiles.js';
 import { parseSettings } from '../src/services/storage/settings.js';
@@ -10,6 +7,7 @@ import { StorageClient } from '../src/services/workers/storage-client.js';
 import { configureDownloads, updateSettings } from '../src/services/launch/settings.js';
 import { ProfileService } from '../src/services/launch/profiles.js';
 import { profileDispatcher } from '../src/ipc/profiles-adapter.js';
+import { temporaryDirectory } from './helpers/installation.js';
 const defaults = DEFAULT_DOWNLOAD_PREFERENCES;
 test('download settings reject arbitrary sources, unsafe concurrency and unknown versions', () => {
   assert.ok(isDownloadPreferences(defaults));
@@ -25,8 +23,8 @@ test('download settings reject arbitrary sources, unsafe concurrency and unknown
   assert.equal(isProfileData({ ...defaults, revision: 0, path: 'private' }, 'settings:downloadsGet'), false);
   assert.deepEqual(parseSettings({ memoryMiB: 2048, isolationDefault: false }), { memoryMiB: 2048, isolationDefault: false });
 });
-test('real settings worker preserves old fields, CAS conflicts and download preferences across restart', async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), 'oucl-download-settings-'));
+test('real settings worker preserves old fields, CAS conflicts and download preferences across restart', async t => {
+  const directory = await temporaryDirectory(t, 'oucl-download-settings-');
   const entry = new URL('../src/services/workers/entry.js', import.meta.url); let storage = await StorageClient.open(entry, directory);
   const preferences = { ...defaults, source: 'bmclapi' as const, fileConcurrency: 8, connectionsPerFile: 2 };
   try {

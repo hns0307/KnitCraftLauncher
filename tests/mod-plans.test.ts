@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ModPlanService } from '../src/services/mods/plans.js';
 import { modPlanDigest, modPlanInputDigest } from '../src/services/mods/plan-identity.js';
@@ -16,6 +16,7 @@ import { handleMods, modDispatcher } from '../src/ipc/mods.js';
 import { modReadyInstance } from './fixtures/mod-ready-instance.js';
 import { modConfirmationDigest } from '../src/services/mods/plan-identity.js';
 import { controlTask } from '../src/core/task/machine.js';
+import { installationFixture } from './helpers/installation.js';
 
 const entry = process.env.OUCL_MOD_PLAN_BUNDLED_WORKER === '1'
   ? new URL('../../dist/workers/entry.cjs', import.meta.url) : new URL('../src/services/workers/entry.js', import.meta.url);
@@ -36,17 +37,15 @@ function preview(): ModInstallPlan {
 function stored(requestId = randomUUID()): StoredModPlan {
   return { formatVersion: 1, rootId, requestId, payloadDigest: modPlanInputDigest(input), input: structuredClone(input), plan: preview(), status: 'preview' };
 }
-async function fixture() {
-  const base = await mkdtemp(path.resolve('.test-build/mod-plans-'));
-  const directory = path.join(base, 'metadata'); const games = path.join(base, 'games'); await mkdir(directory); await mkdir(games);
-  const storage = await StorageClient.open(entry, directory); await storage.createInstallation({ rootId, dataDirectory: games });
-  return { base, directory, storage };
+async function fixture(t: TestContext) {
+  const { metadata: directory, storage } = await installationFixture(t, entry, rootId, 'mod-plans-', path.resolve('.test-build'));
+  return { directory, storage };
 }
 const unavailablePlanner = { plan: async (): Promise<never> => { throw new Error('SHOULD_NOT_REPEAT_METADATA'); } };
 const inspection = { start: async () => ({ taskId: randomUUID() }), report: async () => ({ report: null, errorCode: null }) };
 
-test('durable confirmation wins cancellation, joins retries and is discoverable after worker restart', async () => {
-  const f = await fixture(); const data = stored();
+test('durable confirmation wins cancellation, joins retries and is discoverable after worker restart', async t => {
+  const f = await fixture(t); const data = stored();
   let taskId: string;
   try {
     await f.storage.writeInstance(instanceId, 0, modReadyInstance(rootId, instanceId));
@@ -72,8 +71,8 @@ test('durable confirmation wins cancellation, joins retries and is discoverable 
   } finally { await reopened.close(); }
 });
 
-test('cancel wins confirmation and rejected admission never creates an orphan task', async () => {
-  const f = await fixture(); const data = stored();
+test('cancel wins confirmation and rejected admission never creates an orphan task', async t => {
+  const f = await fixture(t); const data = stored();
   try {
     await f.storage.writeInstance(instanceId, 0, modReadyInstance(rootId, instanceId));
     await f.storage.writeModPlan(data.requestId, 0, data);
@@ -85,8 +84,8 @@ test('cancel wins confirmation and rejected admission never creates an orphan ta
   } finally { await f.storage.close(); }
 });
 
-test('admission rejects stale, foreign, unknown and substituted previews before allocating tasks', async () => {
-  const f = await fixture();
+test('admission rejects stale, foreign, unknown and substituted previews before allocating tasks', async t => {
+  const f = await fixture(t);
   try {
     const data = stored(); await f.storage.writeModPlan(data.requestId, 0, data);
     await assert.rejects(f.storage.acceptModConfirmation(data.requestId, data.plan.planId, true), { code: 'REVISION_CONFLICT' });
@@ -140,8 +139,8 @@ test('private plan bridge rejects paths, mismatched request identities and forge
     modPlan: { schemaVersion: 1, revision: 2, data } }), { code: 'INVALID_MESSAGE' });
 });
 
-test('real plan worker persists immutable previews, enforces CAS, and retains cancelled records across restart', async () => {
-  const f = await fixture(); const data = stored();
+test('real plan worker persists immutable previews, enforces CAS, and retains cancelled records across restart', async t => {
+  const f = await fixture(t); const data = stored();
   try {
     assert.equal((await f.storage.writeModPlan(data.requestId, 0, data)).revision, 1);
     await assert.rejects(f.storage.writeModPlan(data.requestId, 0, data), { code: 'REVISION_CONFLICT' });
@@ -156,8 +155,8 @@ test('real plan worker persists immutable previews, enforces CAS, and retains ca
   finally { await reopened.close(); }
 });
 
-test('unknown saved plan formats stop writes and preserve original JSON byte for byte', async () => {
-  const f = await fixture(); await f.storage.close(); const data = stored(); const recordId = modPlanRecordId(data.requestId);
+test('unknown saved plan formats stop writes and preserve original JSON byte for byte', async t => {
+  const f = await fixture(t); await f.storage.close(); const data = stored(); const recordId = modPlanRecordId(data.requestId);
   const store = await RecordStore.open(f.directory);
   try { await store.recover(); await store.write(recordId, 0, { ...data, formatVersion: 2, future: 'preserve' }, value => value); }
   finally { await store.close(); }
@@ -170,8 +169,8 @@ test('unknown saved plan formats stop writes and preserve original JSON byte for
   assert.deepEqual(await readFile(file), before);
 });
 
-test('plan retries and a real storage restart return the same saved evidence without repeating metadata work', async () => {
-  const f = await fixture(); let calls = 0; const requestId = randomUUID();
+test('plan retries and a real storage restart return the same saved evidence without repeating metadata work', async t => {
+  const f = await fixture(t); let calls = 0; const requestId = randomUUID();
   const service = new ModPlanService(f.storage, { plan: async () => { calls++; return preview(); } });
   try {
     const first = await service.create(requestId, input);
@@ -188,8 +187,8 @@ test('plan retries and a real storage restart return the same saved evidence wit
   } finally { await reopened.close(); await storage.close(); }
 });
 
-test('same in-flight plan joins with independent outputs; other requests are bounded and inputs are snapshotted', async () => {
-  const f = await fixture(); let release!: () => void; let entered!: () => void;
+test('same in-flight plan joins with independent outputs; other requests are bounded and inputs are snapshotted', async t => {
+  const f = await fixture(t); let release!: () => void; let entered!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; }); const started = new Promise<void>(resolve => { entered = resolve; });
   const submitted = structuredClone(input); submitted.selections = { Depends1: 'DepVers1', RootProj: 'RootVer1' };
   let calls = 0;
@@ -207,8 +206,8 @@ test('same in-flight plan joins with independent outputs; other requests are bou
   } finally { release(); await service.close(); await f.storage.close(); }
 });
 
-test('cancellation is durable, checks exact plan identity and never reactivates the same request', async () => {
-  const f = await fixture(); const requestId = randomUUID(); const service = new ModPlanService(f.storage, { plan: async () => preview() });
+test('cancellation is durable, checks exact plan identity and never reactivates the same request', async t => {
+  const f = await fixture(t); const requestId = randomUUID(); const service = new ModPlanService(f.storage, { plan: async () => preview() });
   try {
     const plan = await service.create(requestId, input);
     await assert.rejects(service.cancel(requestId, '0'.repeat(64)), { code: 'REVISION_CONFLICT' });
@@ -222,8 +221,8 @@ test('cancellation is durable, checks exact plan identity and never reactivates 
   } finally { await service.close(); await f.storage.close(); }
 });
 
-test('lost write acknowledgement reconciles only exactly committed plan evidence', async () => {
-  const f = await fixture(); let failBeforeCommit = false;
+test('lost write acknowledgement reconciles only exactly committed plan evidence', async t => {
+  const f = await fixture(t); let failBeforeCommit = false;
   const repository = { readInstallation: () => f.storage.readInstallation(), readModPlan: (id: string) => f.storage.readModPlan(id),
     writeModPlan: async (id: string, revision: number, data: StoredModPlan) => {
       if (failBeforeCommit) throw new WorkerError('TIMEOUT');
@@ -239,8 +238,8 @@ test('lost write acknowledgement reconciles only exactly committed plan evidence
   } finally { await service.close(); await f.storage.close(); }
 });
 
-test('closing joins a cancellation already being persisted and rejects later operations', async () => {
-  const f = await fixture(); let entered!: () => void; let release!: () => void;
+test('closing joins a cancellation already being persisted and rejects later operations', async t => {
+  const f = await fixture(t); let entered!: () => void; let release!: () => void;
   const writing = new Promise<void>(resolve => { entered = resolve; }); const gate = new Promise<void>(resolve => { release = resolve; });
   const repository = { readInstallation: () => f.storage.readInstallation(), readModPlan: (id: string) => f.storage.readModPlan(id),
     writeModPlan: async (id: string, revision: number, data: StoredModPlan) => {
@@ -258,8 +257,8 @@ test('closing joins a cancellation already being persisted and rejects later ope
   } finally { release(); await service.close(); await f.storage.close(); }
 });
 
-test('closing an active metadata preview aborts and joins it without publishing a plan', async () => {
-  const f = await fixture(); let entered!: () => void; const started = new Promise<void>(resolve => { entered = resolve; });
+test('closing an active metadata preview aborts and joins it without publishing a plan', async t => {
+  const f = await fixture(t); let entered!: () => void; const started = new Promise<void>(resolve => { entered = resolve; });
   const service = new ModPlanService(f.storage, { plan: async (_input, signal) => {
     entered(); await new Promise<void>(resolve => { if (signal?.aborted) resolve(); else signal?.addEventListener('abort', () => { resolve(); }, { once: true }); });
     throw new ModContractError('CANCELLED');
@@ -269,8 +268,8 @@ test('closing an active metadata preview aborts and joins it without publishing 
   finally { await service.close(); await f.storage.close(); }
 });
 
-test('public saved-plan operations validate correlation, redact private records and refuse untrusted cancellation', async () => {
-  const f = await fixture(); const plans = new ModPlanService(f.storage, { plan: async () => preview() });
+test('public saved-plan operations validate correlation, redact private records and refuse untrusted cancellation', async t => {
+  const f = await fixture(t); const plans = new ModPlanService(f.storage, { plan: async () => preview() });
   const dispatch = modDispatcher(inspection, undefined, plans); const requestId = randomUUID(); const trace = randomUUID();
   try {
     const result = await handleMods('mods:plan', { contractVersion: 1, requestId, payload: input }, true, trace, dispatch); assert.ok(result.ok);

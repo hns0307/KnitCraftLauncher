@@ -12,8 +12,8 @@ import type { DistributionManifest } from '../src/core/distribution/manifest.js'
 import { canonicalDistributionReleasePayload } from '../src/core/distribution/release.js';
 import type { DistributionReleasePayload } from '../src/core/distribution/release.js';
 import type { DistributionPlan } from '../src/services/distribution/transaction-record.js';
+import { windowsOwner as windows } from './helpers/platform.js';
 
-const windows = { skip: process.platform !== 'win32' };
 const hash = (text: string): string => createHash('sha256').update(text).digest('hex');
 async function fixture(empty = false, lifecycle?: DistributionExecutionOptions['lifecycle']) {
   const parent = path.resolve(process.env.OUCL_TEST_ROOT ?? 'tmp/distribution-execution-tests'); await mkdir(parent, { recursive: true });

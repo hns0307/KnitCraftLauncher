@@ -19,9 +19,10 @@ import { StorageClient } from '../src/services/workers/storage-client.js';
 import type { StoredTask } from '../src/services/storage/tasks.js';
 import { admittedExecutionFixture } from './helpers/distribution-admitted-execution-fixture.js';
 import { ROOT } from './helpers/distribution-local-domain-fixture.js';
+import { nativeDistribution } from './helpers/platform.js';
 
 test('configured recovery transport returns the original task across native rollback and request replay', {
-  skip: process.platform !== 'win32' || process.arch !== 'x64', timeout: 30000,
+  ...nativeDistribution, timeout: 30000,
 }, async () => {
   const fixture = await admittedExecutionFixture();
   const { rootId, txId, instanceId, instanceRevision, manifest } = fixture.plan;

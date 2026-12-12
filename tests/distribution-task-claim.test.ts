@@ -1,20 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp } from 'node:fs/promises';
-import path from 'node:path';
 import { RecordStore } from '../src/services/storage/records.js';
 import { parseInstallation } from '../src/services/storage/installation.js';
 import { StorageClient } from '../src/services/workers/storage-client.js';
 import { parseStorageRequest } from '../src/services/workers/protocol.js';
+import { temporaryDirectory, METADATA_ONLY_DIRECTORY } from './helpers/installation.js';
 
 const digest = 'a'.repeat(64);
-async function directory(): Promise<string> {
-  const root = path.resolve(process.env.OUCL_TEST_ROOT ?? 'tmp', 'distribution-task-claim');
-  await mkdir(root, { recursive: true }); return mkdtemp(path.join(root, 'case-'));
-}
-test('real Store claim permits one pristine start and rejects wrong binding without changing queued state', async () => {
-  const store = await RecordStore.open(await directory()); const owner = randomUUID(); const proposal = randomUUID(); const id = randomUUID();
+test('real Store claim permits one pristine start and rejects wrong binding without changing queued state', async t => {
+  const store = await RecordStore.open(await temporaryDirectory(t, 'oucl-distribution-task-claim-')); const owner = randomUUID(); const proposal = randomUUID(); const id = randomUUID();
   try {
     await store.recover(); const initial = await store.projectDistributionTask(owner, proposal, digest, id);
     for (const [root, request, hash, task] of [[randomUUID(), proposal, digest, id], [owner, randomUUID(), digest, id],
@@ -28,8 +23,8 @@ test('real Store claim permits one pristine start and rejects wrong binding with
     assert.deepEqual(await store.getTask(owner, id), started);
   } finally { await store.close(); }
 });
-test('real Store non-pristine queued tasks cannot regain first-start permission through generic updates', async () => {
-  const store = await RecordStore.open(await directory()); const owner = randomUUID();
+test('real Store non-pristine queued tasks cannot regain first-start permission through generic updates', async t => {
+  const store = await RecordStore.open(await temporaryDirectory(t, 'oucl-distribution-task-claim-')); const owner = randomUUID();
   try {
     await store.recover();
     for (const patch of [{}, { attempt: 1 }, { lastSequence: 1 }, { bytesDone: 1 }, { bytesTotal: 0 }]) {
@@ -40,10 +35,10 @@ test('real Store non-pristine queued tasks cannot regain first-start permission 
     }
   } finally { await store.close(); }
 });
-test('a committed claim with lost acknowledgement is not replayed, including after real worker recovery', async () => {
-  const root = await directory(); const owner = randomUUID(); const proposal = randomUUID(); const id = randomUUID();
+test('a committed claim with lost acknowledgement is not replayed, including after real worker recovery', async t => {
+  const root = await temporaryDirectory(t, 'oucl-distribution-task-claim-'); const owner = randomUUID(); const proposal = randomUUID(); const id = randomUUID();
   const store = await RecordStore.open(root);
-  try { await store.recover(); await store.write('installation', 0, { rootId: owner, dataDirectory: root }, parseInstallation); }
+  try { await store.recover(); await store.write('installation', 0, { rootId: owner, dataDirectory: METADATA_ONLY_DIRECTORY }, parseInstallation); }
   finally { await store.close(); }
   let client = await StorageClient.open(new URL('../src/services/workers/entry.js', import.meta.url), root);
   try {

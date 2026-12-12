@@ -2,9 +2,9 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ModTransactionService } from '../src/services/mods/transaction.js';
@@ -35,16 +35,20 @@ import { ModInstallTaskService } from '../src/services/mods/install-tasks.js';
 import { matchesLaunchProjection } from '../src/services/install/launch-inputs.js';
 import { isModData } from '../src/shared/contracts/mods.js';
 import { GameProcessService } from '../src/services/launch/process.js';
+import { installationFixture, temporaryDirectory } from './helpers/installation.js';
 
 const entry = process.env.OUCL_MOD_TXN_BUNDLED_WORKER === '1'
   ? pathToFileURL(path.resolve('dist/workers/entry.cjs')) : new URL('../src/services/workers/entry.js', import.meta.url);
 const rootId = '00000000-0000-4000-8000-000000000001'; const instanceId = '00000000-0000-4000-8000-000000000002';
 type Repository = ConstructorParameters<typeof ModTransactionService>[0];
 type Dependencies = ConstructorParameters<typeof ModTransactionService>[1];
-async function fixture() {
-  const base = await mkdtemp(path.resolve('.test-build/mod-transaction-')); const games = path.join(base, 'games'); const metadata = path.join(base, 'metadata');
-  await mkdir(games); await mkdir(metadata); const game = path.join(games, 'private-game'); await mkdir(game);
-  let storage = await StorageClient.open(entry, metadata); await storage.createInstallation({ rootId, dataDirectory: games });
+async function fixture(t: TestContext) {
+  // A killed child cannot run after-hooks, so keep its case inside the parent-owned sandbox.
+  const parent = process.env.OUCL_TXN_KILL_MARKER ? path.dirname(process.env.OUCL_TXN_KILL_MARKER) : path.resolve('.test-build');
+  const workspace = await installationFixture(t, entry, rootId, 'mod-transaction-', parent);
+  const { base, games, metadata } = workspace;
+  let storage = workspace.storage;
+  const game = path.join(games, 'private-game'); await mkdir(game);
   const instance = modReadyInstance(rootId, instanceId); await storage.writeInstance(instanceId, 0, instance); await storage.writeInstances(0, { items: [instance.summary] });
   const context = async () => ({ instanceId, revision: (await storage.readInstance(instanceId))!.revision, modsDirectory: path.join(game, 'mods'),
     environment: { loader: 'fabric' as const, versions: { minecraft: '1.20.1', fabricloader: '0.16.14', java: '17.0.16' }, languageVersions: {} } });
@@ -92,14 +96,14 @@ async function fixture() {
   }
   return { base, game, games, metadata, prepared, original, instance, dependencies, repository,
     storage: () => storage,
-    reopen: async () => { await storage.close(); storage = await StorageClient.open(entry, metadata); },
+    reopen: async () => { await storage.close(); storage = await workspace.openStorage(); },
     make: (overrides: Partial<Repository> = {}) => new ModTransactionService(repository(overrides), dependencies),
     close: () => storage.close() };
 }
 async function noLease(game: string): Promise<void> { await assert.rejects(readFile(path.join(game, 'oucl.session.lock')), { code: 'ENOENT' }); }
 
-test('real Mod transaction and launch finalization exclude each other using the same gameDir lease', async () => {
-  const f = await fixture();
+test('real Mod transaction and launch finalization exclude each other using the same gameDir lease', async t => {
+  const f = await fixture(t);
   const java = { executable: 'D:\\Fixture\\java.exe', major: 17 as const, version: '17.0.16', vendor: 'fixture', architecture: 'x64' as const, os: 'windows' as const };
   const plan = { executableRef: instanceId, cwd: f.game, args: [], redactedPreview: [] };
   const processes = new GameProcessService({ probe: { probe: async () => java }, start: () => { throw new Error('MUST_NOT_SPAWN'); } });
@@ -114,7 +118,7 @@ test('real Mod transaction and launch finalization exclude each other using the 
     } }), { code: 'CANCELLED' });
     await noLease(f.game);
   } finally { await f.close(); }
-  const other = await fixture();
+  const other = await fixture(t);
   try {
     let entered!: () => void; let release!: () => void;
     const started = new Promise<void>(resolve => { entered = resolve; }); const gate = new Promise<void>(resolve => { release = resolve; });
@@ -143,8 +147,8 @@ async function finished(service: ModInstallTaskService, taskId: string) {
   assert.fail('task did not settle');
 }
 
-test('confirmed executor joins duplicate requests and commits real files once with durable completion', async () => {
-  const f = await fixture(); let preparations = 0;
+test('confirmed executor joins duplicate requests and commits real files once with durable completion', async t => {
+  const f = await fixture(t); let preparations = 0;
   const service = new ModInstallTaskService(f.storage(), { prepare: async (_input, consumerId, _signal, progress) => {
     preparations++; progress?.({ stage: 'downloading', bytesDone: 5, bytesTotal: 5 });
     return { ...f.prepared, consumerId };
@@ -174,8 +178,8 @@ test('confirmed executor joins duplicate requests and commits real files once wi
   } finally { await service.close(); await f.close(); }
 });
 
-test('failed preparation persists bounded assessment and immutable task/plan association', async () => {
-  const f = await fixture();
+test('failed preparation persists bounded assessment and immutable task/plan association', async t => {
+  const f = await fixture(t);
   const assessment = { ...f.prepared.assessment, local: { ...f.prepared.assessment.local, state: 'unsatisfied' as const,
     issues: [{ severity: 'error' as const, code: 'MISSING_DEPENDENCY', fileId: 'a'.repeat(64), modId: 'root_mod', dependencyId: 'library_mod', expected: '>=2', actual: ['1.0.0'], via: [] }] } };
   const service = new ModInstallTaskService(f.storage(), { prepare: async () => { throw new ModPreparationError('MODS_INCOMPATIBLE', assessment); } }, f.make());
@@ -192,8 +196,8 @@ test('failed preparation persists bounded assessment and immutable task/plan ass
   } finally { try { await service.close(); } finally { await f.close(); } }
 });
 
-test('lost result acknowledgement resolves only exact durable content and restarts without replay', async () => {
-  const f = await fixture(); const write = f.storage().writeModResult.bind(f.storage());
+test('lost result acknowledgement resolves only exact durable content and restarts without replay', async t => {
+  const f = await fixture(t); const write = f.storage().writeModResult.bind(f.storage());
   f.storage().writeModResult = async (...args) => { await write(...args); throw new WorkerError('TIMEOUT'); };
   const service = new ModInstallTaskService(f.storage(), { prepare: async () => { throw new ModContractError('FILES_CHANGED'); } }, f.make());
   try {
@@ -206,8 +210,8 @@ test('lost result acknowledgement resolves only exact durable content and restar
   } finally { await service.close(); await f.close(); }
 });
 
-test('executor cancellation waits for preparation cleanup and leaves no transaction or instance change', async () => {
-  const f = await fixture(); let entered!: () => void; let release!: () => void;
+test('executor cancellation waits for preparation cleanup and leaves no transaction or instance change', async t => {
+  const f = await fixture(t); let entered!: () => void; let release!: () => void;
   const started = new Promise<void>(resolve => { entered = resolve; }); const gate = new Promise<void>(resolve => { release = resolve; });
   const service = new ModInstallTaskService(f.storage(), { prepare: async (_input, consumerId, signal) => {
     entered(); await gate; assert.equal(signal?.aborted, true); return { ...f.prepared, consumerId };
@@ -224,8 +228,8 @@ test('executor cancellation waits for preparation cleanup and leaves no transact
   } finally { release(); await service.close(); await f.close(); }
 });
 
-test('executor classifies a proven rollback as failed and never replays it after restart', async () => {
-  const f = await fixture();
+test('executor classifies a proven rollback as failed and never replays it after restart', async t => {
+  const f = await fixture(t);
   const transaction = new ModTransactionService(f.repository(), { ...f.dependencies, checkpoint: async point => { if (point === 'linked') throw new Error('CONTROLLED_FAILURE'); } });
   const service = new ModInstallTaskService(f.storage(), { prepare: async (_input, consumerId) => ({ ...f.prepared, consumerId }) }, transaction);
   try {
@@ -239,8 +243,8 @@ test('executor classifies a proven rollback as failed and never replays it after
   } finally { await service.close(); await f.close(); }
 });
 
-test('orphan confirmation without a transaction becomes needsRecovery without running preparation', async () => {
-  const f = await fixture();
+test('orphan confirmation without a transaction becomes needsRecovery without running preparation', async t => {
+  const f = await fixture(t);
   try {
     const task = await f.storage().acceptModConfirmation(f.prepared.planRequestId, f.prepared.planId, true);
     await f.reopen(); const service = new ModInstallTaskService(f.storage(), { prepare: async () => { throw new Error('NO_REPLAY'); } }, f.make());
@@ -252,8 +256,8 @@ test('orphan confirmation without a transaction becomes needsRecovery without ru
   } finally { await f.close(); }
 });
 
-test('executor restores completion from a real committed transaction after the final task update was absent', async () => {
-  const f = await fixture();
+test('executor restores completion from a real committed transaction after the final task update was absent', async t => {
+  const f = await fixture(t);
   try {
     let task = await f.storage().acceptModConfirmation(f.prepared.planRequestId, f.prepared.planId, true);
     task = await f.storage().update(rootId, task.taskId, task.execution.revision, { ...task.execution, state: 'committing', revision: task.execution.revision + 1 });
@@ -268,8 +272,8 @@ test('executor restores completion from a real committed transaction after the f
   } finally { await f.close(); }
 });
 
-test('commit boundary rejects cancellation and close joins the actual transaction', async () => {
-  const f = await fixture(); let entered!: () => void; let release!: () => void;
+test('commit boundary rejects cancellation and close joins the actual transaction', async t => {
+  const f = await fixture(t); let entered!: () => void; let release!: () => void;
   const started = new Promise<void>(resolve => { entered = resolve; }); const gate = new Promise<void>(resolve => { release = resolve; });
   const transaction = new ModTransactionService(f.repository(), { ...f.dependencies, checkpoint: async point => { if (point === 'staged') { entered(); await gate; } } });
   const service = new ModInstallTaskService(f.storage(), { prepare: async (_input, consumerId) => ({ ...f.prepared, consumerId }) }, transaction);
@@ -282,8 +286,8 @@ test('commit boundary rejects cancellation and close joins the actual transactio
   } finally { release(); await service.close(); await f.close(); }
 });
 
-test('add-only transaction commits real files and unique instance proof without exposing shared cache to Mod edits', async () => {
-  const f = await fixture();
+test('add-only transaction commits real files and unique instance proof without exposing shared cache to Mod edits', async t => {
+  const f = await fixture(t);
   try {
     const service = f.make(); const receipt = await service.commit(f.prepared); assert.equal(receipt.phase, 'committed');
     const instance = (await f.storage().readInstance(instanceId))!;
@@ -297,8 +301,8 @@ test('add-only transaction commits real files and unique instance proof without 
   } finally { await f.close(); }
 });
 
-test('mid-publication failure rolls back only owned files and retains all recovery materials', async () => {
-  const f = await fixture(); f.dependencies.checkpoint = async point => { if (point === 'linked') throw new Error('injected failure'); };
+test('mid-publication failure rolls back only owned files and retains all recovery materials', async t => {
+  const f = await fixture(t); f.dependencies.checkpoint = async point => { if (point === 'linked') throw new Error('injected failure'); };
   try {
     await assert.rejects(f.make().commit(f.prepared), { code: 'SCAN_FAILED' });
     assert.deepEqual(await readdir(path.join(f.game, 'mods')), []); await noLease(f.game);
@@ -309,8 +313,8 @@ test('mid-publication failure rolls back only owned files and retains all recove
   } finally { await f.close(); }
 });
 
-test('an external edit to an owned new file is preserved and blocks unsafe rollback and launch', async () => {
-  const f = await fixture(); f.dependencies.checkpoint = async (point, index) => {
+test('an external edit to an owned new file is preserved and blocks unsafe rollback and launch', async t => {
+  const f = await fixture(t); f.dependencies.checkpoint = async (point, index) => {
     if (point === 'linked' && index === 0) { await writeFile(path.join(f.game, 'mods/root.jar'), 'external modification'); throw new Error('injected failure'); }
   };
   try {
@@ -323,8 +327,8 @@ test('an external edit to an owned new file is preserved and blocks unsafe rollb
   } finally { await f.close(); }
 });
 
-test('foreign replacement and renamed files are retained while remaining owned additions are rolled back', async () => {
-  const f = await fixture(); f.dependencies.checkpoint = async (point, index) => {
+test('foreign replacement and renamed files are retained while remaining owned additions are rolled back', async t => {
+  const f = await fixture(t); f.dependencies.checkpoint = async (point, index) => {
     if (point === 'linked' && index === 0) {
       await rename(path.join(f.game, 'mods/root.jar'), path.join(f.game, 'mods/player-renamed.jar'));
       await writeFile(path.join(f.game, 'mods/root.jar'), 'foreign replacement');
@@ -338,15 +342,15 @@ test('foreign replacement and renamed files are retained while remaining owned a
   } finally { await f.close(); }
 });
 
-test('pre-existing player files and session owners are never overwritten or cleared', async () => {
-  const f = await fixture();
+test('pre-existing player files and session owners are never overwritten or cleared', async t => {
+  const f = await fixture(t);
   try {
     await writeFile(path.join(f.game, 'oucl.session.lock'), 'foreign-owner');
     await assert.rejects(f.make().commit(f.prepared), { code: 'INSTANCE_BUSY' });
     assert.equal(await readFile(path.join(f.game, 'oucl.session.lock'), 'utf8'), 'foreign-owner');
     assert.equal((await f.storage().readModTransaction(f.prepared.consumerId))?.data.phase, 'rolledBack');
   } finally { await f.close(); }
-  const collision = await fixture();
+  const collision = await fixture(t);
   try {
     await mkdir(path.join(collision.game, 'mods')); await writeFile(path.join(collision.game, 'mods/root.jar'), 'player file');
     await assert.rejects(collision.make().commit(collision.prepared), { code: 'FILES_CHANGED' });
@@ -354,9 +358,9 @@ test('pre-existing player files and session owners are never overwritten or clea
   } finally { await collision.close(); }
 });
 
-test('cancellation before the JSON commit point rolls back; interruption after it reconciles a committed result', async () => {
+test('cancellation before the JSON commit point rolls back; interruption after it reconciles a committed result', async t => {
   for (const point of ['staged', 'linked', 'instance-published'] as const) {
-    const f = await fixture(); const abort = new AbortController();
+    const f = await fixture(t); const abort = new AbortController();
     f.dependencies.checkpoint = async current => { if (current === point) { abort.abort(); if (point === 'instance-published') throw new Error('lost acknowledgement'); } };
     try {
       if (point === 'instance-published') {
@@ -372,8 +376,8 @@ test('cancellation before the JSON commit point rolls back; interruption after i
   }
 });
 
-test('lost instance and journal acknowledgements reconcile from exact JSON proof without double publication', async () => {
-  const f = await fixture();
+test('lost instance and journal acknowledgements reconcile from exact JSON proof without double publication', async t => {
+  const f = await fixture(t);
   try {
     const service = f.make({ writeInstance: async (id, revision, data) => { await f.storage().writeInstance(id, revision, data); throw new WorkerError('TIMEOUT'); },
       writeModTransaction: async (id, revision, data) => { await f.storage().writeModTransaction(id, revision, data); throw new WorkerError('TIMEOUT'); } });
@@ -382,8 +386,8 @@ test('lost instance and journal acknowledgements reconcile from exact JSON proof
   } finally { await f.close(); }
 });
 
-test('cancellation during source verification joins the worker boundary and does not start a staged copy', async () => {
-  const f = await fixture(); const scanner = f.dependencies.scanner;
+test('cancellation during source verification joins the worker boundary and does not start a staged copy', async t => {
+  const f = await fixture(t); const scanner = f.dependencies.scanner;
   let entered!: () => void; let release!: () => void;
   const started = new Promise<void>(resolve => { entered = resolve; }); const gate = new Promise<void>(resolve => { release = resolve; });
   f.dependencies.scanner = { read: async (file, signal) => {
@@ -397,8 +401,8 @@ test('cancellation during source verification joins the worker boundary and does
   } finally { release(); await f.close(); }
 });
 
-test('recovery finishes a published instance after index failure using its unique commit ID', async () => {
-  const f = await fixture();
+test('recovery finishes a published instance after index failure using its unique commit ID', async t => {
+  const f = await fixture(t);
   try {
     await assert.rejects(f.make({ writeInstances: async () => { throw new WorkerError('TIMEOUT'); } }).commit(f.prepared), { code: 'NEEDS_RECOVERY' });
     assert.equal((await f.storage().readInstance(instanceId))?.data.modCommitId, f.prepared.consumerId);
@@ -408,8 +412,8 @@ test('recovery finishes a published instance after index failure using its uniqu
   } finally { await f.close(); }
 });
 
-test('interrupted pre-commit work recovers by rolling back owned files after a real storage restart', async () => {
-  const f = await fixture(); let unavailable = false;
+test('interrupted pre-commit work recovers by rolling back owned files after a real storage restart', async t => {
+  const f = await fixture(t); let unavailable = false;
   f.dependencies.checkpoint = async point => { if (point === 'linked') { unavailable = true; throw new Error('interrupted'); } };
   try {
     await assert.rejects(f.make({ readInstance: async id => { if (unavailable) throw new WorkerError('WORKER_FAILED'); return f.storage().readInstance(id); } }).commit(f.prepared), { code: 'NEEDS_RECOVERY' });
@@ -419,8 +423,8 @@ test('interrupted pre-commit work recovers by rolling back owned files after a r
   } finally { await f.close(); }
 });
 
-test('transaction records reject future formats, arbitrary operations and changes to prepared evidence', async () => {
-  const f = await fixture();
+test('transaction records reject future formats, arbitrary operations and changes to prepared evidence', async t => {
+  const f = await fixture(t);
   try {
     const receipt = await f.make().commit(f.prepared); assert.deepEqual(parseModTransaction(receipt), receipt);
     for (const bad of [{ ...receipt, formatVersion: 2 }, { ...receipt, path: 'private' }, { ...receipt, phase: 'delete' },
@@ -441,8 +445,8 @@ test('transaction records reject future formats, arbitrary operations and change
 
 // Dedicated child mode uses no test-runner subprocess isolation, so killing this PID also ends its storage worker.
 if (process.env.OUCL_TXN_KILL_POINT) {
-  test('transaction kill child', async () => {
-    const f = await fixture();
+  test('transaction kill child', async t => {
+    const f = await fixture(t);
     await writeFile(path.join(f.game, 'external-sentinel.txt'), 'preserve external data');
     f.dependencies.checkpoint = async point => {
       if (point !== process.env.OUCL_TXN_KILL_POINT) return;
@@ -452,9 +456,9 @@ if (process.env.OUCL_TXN_KILL_POINT) {
     await f.make().commit(f.prepared);
   });
 } else {
-  test('real process termination recovers owned transactions at three commit boundaries', async () => {
+  test('real process termination recovers owned transactions at three commit boundaries', async t => {
     for (const point of ['staged', 'linked', 'instance-published']) {
-      const directory = await mkdtemp(path.resolve('.test-build/mod-kill-'));
+      const directory = await temporaryDirectory(t, 'mod-kill-', path.resolve('.test-build'));
       const marker = path.join(directory, 'checkpoint.json');
       const child = spawn(process.execPath, ['--test', '--test-isolation=none', '--test-name-pattern=^transaction kill child$', fileURLToPath(import.meta.url)], {
         env: { ...process.env, OUCL_TXN_KILL_POINT: point, OUCL_TXN_KILL_MARKER: marker }, windowsHide: true, stdio: 'ignore'

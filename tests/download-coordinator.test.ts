@@ -1,19 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import path from 'node:path';
-import { tmpdir } from 'node:os';
 import { DownloadCoordinator } from '../src/services/download/coordinator.js';
 import { DownloadError } from '../src/services/download/types.js';
 import type { DownloadSpec, TransferOptions } from '../src/services/download/types.js';
 import { sourceKey } from '../src/services/objects/provenance.js';
 import type { ObjectRef } from '../src/services/objects/store.js';
-import { ObjectStore } from '../src/services/objects/store.js';
 import { ArtifactTransfer } from '../src/services/download/artifact-transfer.js';
 import { HttpTransfer } from '../src/services/download/http.js';
-import { HashPool } from '../src/services/workers/hash-pool.js';
-import { StorageClient } from '../src/services/workers/storage-client.js';
+import { objectStorage } from './helpers/object-storage.js';
 
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const spec: DownloadSpec = { url: 'https://piston-data.mojang.com/objects/fixture/a.jar',
@@ -150,9 +145,8 @@ test('close joins in-flight source-proof writes and never delivers to a cancelle
 });
 
 test('real HTTP/object pipeline shares one transfer and writes both independently verified source proofs', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'oucl-coordinator-')); const metadata = path.join(root, 'metadata'); const objectRoot = path.join(root, 'store');
-  await mkdir(metadata); await mkdir(objectRoot); const entry = new URL('../src/services/workers/entry.js', import.meta.url);
-  const pool = new HashPool(entry); const client = await StorageClient.open(entry, metadata); const objects = await ObjectStore.open(objectRoot, client, pool);
+  await using cleanup = new AsyncDisposableStack();
+  const { client, store: objects } = await objectStorage(cleanup, 'oucl-coordinator-');
   const payload = Buffer.from('shared installer payload'); let requests = 0; let release: () => void = () => {};
   const gate = new Promise<void>(resolve => { release = resolve; });
   const actual = { ...spec, expected: { ...spec.expected, digest: createHash('sha1').update(payload).digest('hex'), size: payload.length } };
@@ -164,5 +158,5 @@ test('real HTTP/object pipeline shares one transfer and writes both independentl
     await until(() => requests === 1); release(); const [one, two] = await Promise.all([a.result, b.result]);
     assert.equal(requests, 1); assert.equal(one.digest, two.digest); assert.notEqual(one.sourceKey, two.sourceKey);
     assert.equal((await objects.lookup(alternative.expected, alternative.anchor))?.digest, one.digest);
-  } finally { await coordinator.close(); await objects.close(); await client.close(); await pool.close(); await rm(root, { recursive: true, force: true }); }
+  } finally { release(); await coordinator.close(); }
 });

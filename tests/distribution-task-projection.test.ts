@@ -1,23 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp } from 'node:fs/promises';
-import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { RecordStore } from '../src/services/storage/records.js';
 import { TaskTable } from '../src/services/storage/tasks.js';
 import { parseInstallation } from '../src/services/storage/installation.js';
 import { StorageClient } from '../src/services/workers/storage-client.js';
 import { parseStorageRequest } from '../src/services/workers/protocol.js';
+import { temporaryDirectory, METADATA_ONLY_DIRECTORY } from './helpers/installation.js';
 
 const digest = 'a'.repeat(64);
-async function directory(): Promise<string> {
-  const root = path.resolve(process.env.OUCL_TEST_ROOT ?? 'tmp', 'distribution-task-projection');
-  await mkdir(root, { recursive: true }); return mkdtemp(path.join(root, 'case-'));
-}
 
-test('real RecordStore projects the exact admitted task identity idempotently without executing it', async () => {
-  const store = await RecordStore.open(await directory()); const owner = randomUUID(); const proposal = randomUUID(); const id = randomUUID();
+test('real RecordStore projects the exact admitted task identity idempotently without executing it', async t => {
+  const store = await RecordStore.open(await temporaryDirectory(t, 'oucl-distribution-task-projection-')); const owner = randomUUID(); const proposal = randomUUID(); const id = randomUUID();
   try {
     await store.recover();
     const first = await store.projectDistributionTask(owner, proposal, digest, id);
@@ -50,10 +45,10 @@ test('SQL projection rejects either orphan side and foreign kind instead of adop
   }
 });
 
-test('real worker bridge derives owner and rejects a stale expected root without projection', async () => {
-  const root = await directory(); const owner = randomUUID(); const proposal = randomUUID(); const id = randomUUID();
+test('real worker bridge derives owner and rejects a stale expected root without projection', async t => {
+  const root = await temporaryDirectory(t, 'oucl-distribution-task-projection-'); const owner = randomUUID(); const proposal = randomUUID(); const id = randomUUID();
   const store = await RecordStore.open(root);
-  try { await store.recover(); await store.write('installation', 0, { rootId: owner, dataDirectory: root }, parseInstallation); }
+  try { await store.recover(); await store.write('installation', 0, { rootId: owner, dataDirectory: METADATA_ONLY_DIRECTORY }, parseInstallation); }
   finally { await store.close(); }
   const client = await StorageClient.open(new URL('../src/services/workers/entry.js', import.meta.url), root);
   try {

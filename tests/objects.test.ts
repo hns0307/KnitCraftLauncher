@@ -1,32 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { ObjectStore } from '../src/services/objects/store.js';
 import { sourceKey } from '../src/services/objects/provenance.js';
 import type { TrustAnchor } from '../src/services/objects/provenance.js';
 import type { ExpectedArtifact } from '../src/core/download/integrity.js';
-import { HashPool } from '../src/services/workers/hash-pool.js';
-import { StorageClient } from '../src/services/workers/storage-client.js';
 import { DatabaseSync } from 'node:sqlite';
+import { objectStorage } from './helpers/object-storage.js';
 
-const entry = new URL('../src/services/workers/entry.js', import.meta.url);
 const bytes = Buffer.from('trusted fixture bytes');
 const expected: ExpectedArtifact = { algorithm: 'sha1', digest: createHash('sha1').update(bytes).digest('hex'), size: bytes.length, provenanceId: 'fixture:library-a' };
 const anchor: TrustAnchor = { kind: 'mojang-version', algorithm: 'sha1', digest: 'a'.repeat(40) };
 const objectDigest = createHash('sha256').update(bytes).digest('hex');
-interface Fixture { root: string; store: ObjectStore; client: StorageClient; pool: HashPool; metadata: string; storeRoot: string }
-async function fixture(work: (context: Fixture) => Promise<void>): Promise<void> {
-  const root = await mkdtemp(path.join(tmpdir(), 'oucl-objects-'));
-  const metadata = path.join(root, 'metadata'); const storeRoot = path.join(root, 'store');
-  await mkdir(metadata); await mkdir(storeRoot);
-  const pool = new HashPool(entry); const client = await StorageClient.open(entry, metadata);
-  const store = await ObjectStore.open(storeRoot, client, pool);
-  const context = { root, metadata, storeRoot, pool, client, store };
-  try { await work(context); }
-  finally { await context.store.close(); await context.client.close(); await pool.close(); await rm(root, { recursive: true, force: true }); }
+async function fixture(work: (context: Awaited<ReturnType<typeof objectStorage>>) => Promise<void>): Promise<void> {
+  await using cleanup = new AsyncDisposableStack();
+  await work(await objectStorage(cleanup, 'oucl-objects-'));
 }
 const objectFile = (root: string): string => path.join(root, 'objects', 'sha256', objectDigest.slice(0, 2), objectDigest);
 async function stage(store: ObjectStore, data = bytes): Promise<string> {
@@ -63,8 +53,7 @@ test('missing disposable SQLite index is rebuilt from proofs without losing dura
   await context.store.commit(await stage(context.store), expected, anchor);
   await context.store.close(); await context.client.close();
   await rm(path.join(context.metadata, 'objects-index.sqlite'));
-  context.client = await StorageClient.open(entry, context.metadata);
-  context.store = await ObjectStore.open(context.storeRoot, context.client, context.pool);
+  Object.assign(context, await context.open());
   assert.equal(await context.store.lookup(expected, anchor), undefined);
   assert.equal((await context.client.get(ownerId, task.taskId))?.taskId, task.taskId);
   assert.equal(await context.store.rebuildIndex(), 1);
@@ -110,8 +99,7 @@ test('unknown cache schema blocks object search while durable tasks stay readabl
   await context.store.commit(await stage(context.store), expected, anchor);
   await context.store.close(); await context.client.close();
   const db = new DatabaseSync(path.join(context.metadata, 'objects-index.sqlite')); db.exec('PRAGMA user_version=2'); db.close();
-  context.client = await StorageClient.open(entry, context.metadata);
-  context.store = await ObjectStore.open(context.storeRoot, context.client, context.pool);
+  Object.assign(context, await context.open());
   await assert.rejects(context.store.lookup(expected, anchor), { code: 'NEEDS_RECOVERY' });
   assert.equal((await context.client.get(ownerId, task.taskId))?.taskId, task.taskId);
   assert.deepEqual(await readFile(objectFile(context.storeRoot)), bytes);

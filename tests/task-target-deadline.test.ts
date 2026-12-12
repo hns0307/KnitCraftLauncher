@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { tmpdir } from 'node:os';
 import { buildTaskTargetDeadlineWorker } from './fixtures/task-target-deadline-worker.js';
 import { DatabaseSync } from 'node:sqlite';
 import { StorageClient } from '../src/services/workers/storage-client.js';
@@ -13,17 +12,18 @@ import { RecordStore } from '../src/services/storage/records.js';
 import { WorkerError } from '../src/services/workers/protocol.js';
 import { TaskTable } from '../src/services/storage/tasks.js';
 import { createExecution } from '../src/core/task/machine.js';
+import { temporaryDirectory, METADATA_ONLY_DIRECTORY } from './helpers/installation.js';
 
 const rootId = '00000000-0000-4000-8000-000000000001';
 const instanceId = '00000000-0000-4000-8000-000000000002';
 const sourceRoot = process.env.OUCL_SOURCE_ROOT ?? process.cwd();
 
 test('worker stops inventory between records at deadline, preserves bytes and remains usable', async t => {
-  const base = await mkdtemp(path.join(tmpdir(), 'oucl-target-inventory-'));
-  const worker = process.env.B02_WORKER ?? await buildTaskTargetDeadlineWorker(sourceRoot, path.join(base, 'worker')); const metadata = path.join(base, 'metadata'); const games = path.join(base, 'games');
-  await mkdir(metadata); await mkdir(games); const client = await StorageClient.open(worker!, metadata);
+  const base = await temporaryDirectory(t, 'oucl-target-inventory-');
+  const worker = process.env.B02_WORKER ?? await buildTaskTargetDeadlineWorker(sourceRoot, path.join(base, 'worker')); const metadata = path.join(base, 'metadata');
+  await mkdir(metadata); const client = await StorageClient.open(worker!, metadata);
   try {
-    await client.createInstallation({ rootId, dataDirectory: games }); await client.writeInstance(instanceId, 0, modReadyInstance(rootId, instanceId));
+    await client.createInstallation({ rootId, dataDirectory: METADATA_ONLY_DIRECTORY }); await client.writeInstance(instanceId, 0, modReadyInstance(rootId, instanceId));
     const jobs: ModJobRecord[] = [];
     for (let n = 0; n < 6; n++) {
       const requestId = randomUUID(); const payloadDigest = createHash('sha256').update(JSON.stringify({ instanceId, expectedRevision: 1, mode: 'check' })).digest('hex');
@@ -54,8 +54,8 @@ test('worker stops inventory between records at deadline, preserves bytes and re
   } finally { await client.close(); }
 });
 
-test('RecordStore preserves the exact budget error and unrelated storage errors', async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), 'oucl-target-recordstore-')); const store = await RecordStore.open(directory);
+test('RecordStore preserves the exact budget error and unrelated storage errors', async t => {
+  const directory = await temporaryDirectory(t, 'oucl-target-recordstore-'); const store = await RecordStore.open(directory);
   try {
     await store.recover();
     const accepted = await store.acceptTask(rootId, randomUUID(), 'mod-check', 'a'.repeat(64));

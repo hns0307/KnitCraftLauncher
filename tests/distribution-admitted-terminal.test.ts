@@ -9,8 +9,8 @@ import { MAX_RECORD_BYTES } from '../src/services/storage/files.js';
 import { transactionDigest } from '../src/services/distribution/transaction-record.js';
 import { confirmationFixture } from './helpers/distribution-confirmation-fixture.js';
 import { localJar } from './helpers/distribution-local-domain-fixture.js';
+import { nativeDistribution as WINDOWS } from './helpers/platform.js';
 
-const WINDOWS = { skip: process.platform !== 'win32' || process.arch !== 'x64' };
 async function admitted() {
   const f = await confirmationFixture();
   try {

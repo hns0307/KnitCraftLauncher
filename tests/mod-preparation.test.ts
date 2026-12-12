@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ModInstallPreparation, ModPreparationError } from '../src/services/mods/preparation.js';
 import type { ModConfirmation } from '../src/services/mods/preparation.js';
 import { ModArchiveReader } from '../src/services/workers/mod-archive-reader.js';
-import { StorageClient } from '../src/services/workers/storage-client.js';
 import { HashPool } from '../src/services/workers/hash-pool.js';
 import { ObjectStore } from '../src/services/objects/store.js';
 import { ArtifactTransfer } from '../src/services/download/artifact-transfer.js';
@@ -24,6 +23,7 @@ import { modZip } from './fixtures/mod-zip.js';
 import { modReadyInstance } from './fixtures/mod-ready-instance.js';
 import { ModInstallTaskService } from '../src/services/mods/install-tasks.js';
 import { ModTransactionService } from '../src/services/mods/transaction.js';
+import { installationFixture } from './helpers/installation.js';
 
 const entry = process.env.OUCL_MOD_TXN_BUNDLED_WORKER === '1'
   ? pathToFileURL(path.resolve('dist/workers/entry.cjs')) : new URL('../src/services/workers/entry.js', import.meta.url);
@@ -37,9 +37,9 @@ function rawVersion(projectId: string, versionId: string, filename: string, byte
     files: [{ filename, url: `https://cdn.modrinth.com/data/${projectId}/versions/${versionId}/${filename}`, size: bytes.length, primary: true,
       hashes: { sha1: hash('sha1', bytes), sha512: hash('sha512', bytes) } }] };
 }
-async function setup(options: Options = {}) {
-  const base = await mkdtemp(path.resolve('.test-build/mod-preparation-')); const games = path.join(base, 'games'); const metadata = path.join(base, 'metadata');
-  await mkdir(games); await mkdir(metadata); await mkdir(path.join(games, 'store')); const game = path.join(games, 'private-game'); await mkdir(game);
+async function setup(t: TestContext, options: Options = {}) {
+  const { base, games, metadata, storage, cleanup, close } = await installationFixture(t, entry, rootId, 'mod-preparation-', path.resolve('.test-build'));
+  await mkdir(path.join(games, 'store')); const game = path.join(games, 'private-game'); await mkdir(game);
   const context: ModInventoryContext = { instanceId, revision: 1, modsDirectory: path.join(game, 'mods'),
     environment: { loader: 'fabric', versions: { minecraft: '1.20.1', fabricloader: '0.16.14', java: '17.0.16' }, languageVersions: {} } };
   const dependencyBytes = modZip([['fabric.mod.json', JSON.stringify({ schemaVersion: 1, id: options.dependencyId ?? 'library_mod',
@@ -65,8 +65,10 @@ async function setup(options: Options = {}) {
     const id = parsed.pathname.slice('/v2/version/'.length); assert.ok(parsed.pathname.startsWith('/v2/version/') && metadataVersions.has(id));
     versionRequests.push(id); return new Response(JSON.stringify(metadataVersions.get(id)));
   });
-  const storage = await StorageClient.open(entry, metadata); await storage.createInstallation({ rootId, dataDirectory: games });
-  const pool = new HashPool(entry); const objects = await ObjectStore.open(path.join(games, 'store'), storage, pool);
+  const pool = new HashPool(entry);
+  cleanup.defer(() => pool.close());
+  const objects = await ObjectStore.open(path.join(games, 'store'), storage, pool);
+  cleanup.defer(() => objects.close());
   const state = { requests: [] as string[], downloadHook: undefined as ((init?: RequestInit) => Promise<void>) | undefined };
   const physical = new ArtifactTransfer(new HttpTransfer(async (url, init) => {
     const address = String(url); state.requests.push(address); await state.downloadHook?.(init);
@@ -105,11 +107,11 @@ async function setup(options: Options = {}) {
     make: () => new ModInstallPreparation(storage, dependencies),
     confirmation: (): ModConfirmation => ({ planRequestId: requestId, planId: plan.planId, confirmed: true }),
     plan: () => structuredClone(plan),
-    close: async () => { await objects.close(); await pool.close(); await storage.close(); } };
+    close };
 }
 
-test('confirmed executor connects actual dependency transfer, JAR verification and one instance transaction', async () => {
-  const f = await setup();
+test('confirmed executor connects actual dependency transfer, JAR verification and one instance transaction', async t => {
+  const f = await setup(t);
   const instance = modReadyInstance(rootId, instanceId);
   await f.storage.writeInstance(instanceId, 0, instance); await f.storage.writeInstances(0, { items: [instance.summary] });
   const service = new ModInstallTaskService(f.storage, f.make(), new ModTransactionService(f.storage, {
@@ -133,8 +135,8 @@ test('confirmed executor connects actual dependency transfer, JAR verification a
   } finally { await service.close(); await f.close(); }
 });
 
-test('confirmed preparation uses real durable transfers and JAR workers, preserves actual versions, and writes no instance files', async () => {
-  const f = await setup();
+test('confirmed preparation uses real durable transfers and JAR workers, preserves actual versions, and writes no instance files', async t => {
+  const f = await setup(t);
   try {
     const resourcesBefore = await f.storage.readResources(); const progress: number[] = [];
     const prepared = await f.make().prepare(f.confirmation(), randomUUID(), undefined, value => { if (value.stage === 'downloading') progress.push(value.bytesDone); });
@@ -149,8 +151,8 @@ test('confirmed preparation uses real durable transfers and JAR workers, preserv
   } finally { await f.close(); }
 });
 
-test('unconfirmed, cancelled, stale or occupied plans cannot start dependency downloads', async () => {
-  const f = await setup();
+test('unconfirmed, cancelled, stale or occupied plans cannot start dependency downloads', async t => {
+  const f = await setup(t);
   try {
     const preparation = f.make();
     await assert.rejects(preparation.prepare({ ...f.confirmation(), confirmed: false } as unknown as ModConfirmation, randomUUID()), { code: 'CONFIRMATION_REQUIRED' });
@@ -164,8 +166,8 @@ test('unconfirmed, cancelled, stale or occupied plans cannot start dependency do
   } finally { await f.close(); }
 });
 
-test('enabled exact dependency reuse preserves a renamed JAR without downloading or upgrading it', async () => {
-  const f = await setup();
+test('enabled exact dependency reuse preserves a renamed JAR without downloading or upgrading it', async t => {
+  const f = await setup(t);
   try {
     await mkdir(f.context.modsDirectory); const installed = path.join(f.context.modsDirectory, 'renamed-library.jar'); await writeFile(installed, f.dependencyBytes);
     await f.save(f.initialItems.map(item => item.projectId === 'Depends1' ? { ...item, disposition: 'reuse' } : item));
@@ -175,22 +177,22 @@ test('enabled exact dependency reuse preserves a renamed JAR without downloading
   } finally { await f.close(); }
 });
 
-test('a disabled dependency is not reused; unknown embedded project relationships stop before duplicate downloads', async () => {
-  const f = await setup();
+test('a disabled dependency is not reused; unknown embedded project relationships stop before duplicate downloads', async t => {
+  const f = await setup(t);
   try {
     await mkdir(f.context.modsDirectory); const disabled = path.join(f.context.modsDirectory, 'library.jar.disabled'); await writeFile(disabled, f.dependencyBytes);
     await f.save(); assert.equal((await f.make().prepare(f.confirmation(), randomUUID())).files.length, 2);
     assert.equal(f.state.requests.length, 1); assert.deepEqual(await readFile(disabled), f.dependencyBytes);
   } finally { await f.close(); }
-  const embedded = await setup({ embedded: true });
+  const embedded = await setup(t, { embedded: true });
   try { await assert.rejects(embedded.make().prepare(embedded.confirmation(), randomUUID()), { code: 'MODS_UNDETERMINED' }); assert.equal(embedded.state.requests.length, 0); }
   finally { await embedded.close(); }
 });
 
-test('prospective declarations reject unsatisfied actual ranges, duplicate modIds and unknown requirements', async () => {
+test('prospective declarations reject unsatisfied actual ranges, duplicate modIds and unknown requirements', async t => {
   for (const [options, code] of [[{ dependencyVersion: '0.1.0' }, 'MODS_INCOMPATIBLE'], [{ dependencyId: 'root_mod' }, 'MODS_INCOMPATIBLE'],
     [{ unknownRange: true }, 'MODS_UNDETERMINED'], [{ serverOnly: true }, 'MODS_INCOMPATIBLE']] as const) {
-    const f = await setup(options);
+    const f = await setup(t, options);
     try {
       const failed = await f.make().prepare(f.confirmation(), randomUUID()).then(() => undefined, (error: unknown) => error);
       assert.ok(failed instanceof ModPreparationError); assert.equal(failed.code, code); assert.ok(failed.assessment);
@@ -199,8 +201,8 @@ test('prospective declarations reject unsatisfied actual ranges, duplicate modId
   }
 });
 
-test('case-insensitive filename collisions and refreshed source changes stop without overwriting an existing Mod', async () => {
-  const f = await setup();
+test('case-insensitive filename collisions and refreshed source changes stop without overwriting an existing Mod', async t => {
+  const f = await setup(t);
   try {
     await mkdir(f.context.modsDirectory); const file = path.join(f.context.modsDirectory, 'ROOT.jar'); await writeFile(file, f.dependencyBytes); await f.save();
     await assert.rejects(f.make().prepare(f.confirmation(), randomUUID()), { code: 'MODS_UNSAFE' });
@@ -210,8 +212,8 @@ test('case-insensitive filename collisions and refreshed source changes stop wit
   } finally { await f.close(); }
 });
 
-test('fixed candidate metadata and post-download SHA512 mismatch cannot prepare untrusted bytes', async () => {
-  const f = await setup();
+test('fixed candidate metadata and post-download SHA512 mismatch cannot prepare untrusted bytes', async t => {
+  const f = await setup(t);
   try {
     f.rawDependency.files[0]!.hashes.sha512 = 'f'.repeat(128);
     await assert.rejects(f.make().prepare(f.confirmation(), randomUUID()), { code: 'UNTRUSTED_METADATA' }); assert.equal(f.state.requests.length, 0);
@@ -221,8 +223,8 @@ test('fixed candidate metadata and post-download SHA512 mismatch cannot prepare 
   } finally { await f.close(); }
 });
 
-test('cancelled preparation joins in-flight transfer cleanup and refuses concurrent admissions', async () => {
-  const f = await setup(); let entered!: () => void; let release!: () => void;
+test('cancelled preparation joins in-flight transfer cleanup and refuses concurrent admissions', async t => {
+  const f = await setup(t); let entered!: () => void; let release!: () => void;
   const started = new Promise<void>(resolve => { entered = resolve; }); const gate = new Promise<void>(resolve => { release = resolve; });
   let cleaned = false; f.state.downloadHook = async () => { entered(); await gate; cleaned = true; };
   const abort = new AbortController(); const preparation = f.make();
@@ -234,9 +236,9 @@ test('cancelled preparation joins in-flight transfer cleanup and refuses concurr
   } finally { release(); await f.close(); }
 });
 
-test('plan refusal, external file changes and unknown sessions during transfer invalidate the preparation', async () => {
+test('plan refusal, external file changes and unknown sessions during transfer invalidate the preparation', async t => {
   for (const change of ['cancel', 'files', 'session'] as const) {
-    const f = await setup();
+    const f = await setup(t);
     try {
       f.state.downloadHook = async () => {
         if (change === 'cancel') {

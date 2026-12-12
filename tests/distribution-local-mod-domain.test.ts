@@ -6,8 +6,8 @@ import path from 'node:path';
 import { LocalModDomain } from '../src/services/distribution/local-mod-domain.js';
 import { SimulatedDistributionCrash, transactionDigest } from '../src/services/distribution/transaction-record.js';
 import { localDomainFixture, localJar } from './helpers/distribution-local-domain-fixture.js';
+import { nativeDistribution as WINDOWS } from './helpers/platform.js';
 
-const WINDOWS = { skip: process.platform !== 'win32' || process.arch !== 'x64' };
 const hash = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
 async function absent(file: string): Promise<void> { await assert.rejects(readFile(file), { code: 'ENOENT' }); }
 

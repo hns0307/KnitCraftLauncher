@@ -1,27 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp } from 'node:fs/promises';
-import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { RecordStore } from '../src/services/storage/records.js';
 import { TaskTable } from '../src/services/storage/tasks.js';
 import { parseInstallation } from '../src/services/storage/installation.js';
 import { StorageClient } from '../src/services/workers/storage-client.js';
 import { parseReply, parseStorageRequest } from '../src/services/workers/protocol.js';
+import { temporaryDirectory, METADATA_ONLY_DIRECTORY } from './helpers/installation.js';
 
 const digest = 'a'.repeat(64);
-async function directory() {
-  const base = path.resolve(process.env.OUCL_TEST_ROOT ?? 'tmp', 'distribution-query');
-  await mkdir(base, { recursive: true }); return mkdtemp(path.join(base, 'case-'));
-}
-test('real RecordStore and worker return the complete fixed identity projection and reject stale roots', async () => {
-  const root = await directory(); const owner = randomUUID(); const proposal = randomUUID(); const id = randomUUID();
+test('real RecordStore and worker return the complete fixed identity projection and reject stale roots', async t => {
+  const root = await temporaryDirectory(t, 'oucl-distribution-task-projection-query-'); const owner = randomUUID(); const proposal = randomUUID(); const id = randomUUID();
   const store = await RecordStore.open(root);
   let expected;
   try {
     await store.recover(); assert.deepEqual(await store.readDistributionTaskProjections(owner), []);
-    await store.write('installation', 0, { rootId: owner, dataDirectory: root }, parseInstallation);
+    await store.write('installation', 0, { rootId: owner, dataDirectory: METADATA_ONLY_DIRECTORY }, parseInstallation);
     const task = await store.projectDistributionTask(owner, proposal, digest, id);
     expected = [{ proposalId: proposal, payloadDigest: digest, task }];
     assert.deepEqual(await store.readDistributionTaskProjections(owner), expected);

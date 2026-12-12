@@ -12,9 +12,10 @@ import { DistributionTaskSettlementService } from '../src/services/distribution/
 import { DistributionTaskViewProvider } from '../src/services/distribution/task-views.js';
 import type { DistributionExecutionChannel, DistributionExecutionPayloads } from '../src/shared/contracts/distribution-execution.js';
 import { admittedExecutionFixture } from './helpers/distribution-admitted-execution-fixture.js';
+import { nativeDistribution } from './helpers/platform.js';
 
 test('configured transport carries a confirmed document task through revocation, native execution and durable observation', {
-  skip: process.platform !== 'win32' || process.arch !== 'x64', timeout: 30000,
+  ...nativeDistribution, timeout: 30000,
 }, async () => {
   const fixture = await admittedExecutionFixture();
   const { rootId, instanceId, sourceId, packageId, packageVersion } = fixture.plan;

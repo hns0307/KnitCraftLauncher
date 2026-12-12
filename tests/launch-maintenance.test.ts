@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { applyWorkerEvent, controlTask } from '../src/core/task/machine.js';
 import { GameAdapter } from '../src/ipc/game-adapter.js';
 import { blocksInstanceWrite } from '../src/services/launch/occupancy.js';
@@ -14,6 +11,7 @@ import type { SavedSession } from '../src/services/storage/game-sessions.js';
 import { StorageClient } from '../src/services/workers/storage-client.js';
 import { isInstanceError } from '../src/shared/contracts/instances.js';
 import { modReadyInstance } from './fixtures/mod-ready-instance.js';
+import { installationFixture } from './helpers/installation.js';
 
 const entry = new URL('../src/services/workers/entry.js', import.meta.url);
 const rootId = randomUUID(), instanceId = randomUUID();
@@ -22,16 +20,14 @@ const installer = {
   inspectLaunchMods: async () => { throw new Error('unexpected inspection'); },
   verifyPreparedLaunch: async () => { throw new Error('unexpected verification'); },
 };
-async function fixture() {
-  const base = await mkdtemp(path.join(tmpdir(), 'oucl-launch-history-'));
-  const directory = path.join(base, 'meta'); await mkdir(directory);
-  const storage = await StorageClient.open(entry, directory);
-  await storage.createInstallation({ rootId, dataDirectory: 'D:\\OUCL-fixture' });
+async function fixture(t: TestContext) {
+  const { metadata: directory, storage, cleanup, close } = await installationFixture(t, entry, rootId, 'oucl-launch-history-');
   const record = await storage.writeInstance(instanceId, 0, modReadyInstance(rootId, instanceId));
   const profiles = new ProfileService(storage);
+  cleanup.defer(() => profiles.close());
   const account = await profiles.createOffline(randomUUID(), { displayName: 'Fixture', gameName: 'Player_1' });
   return { storage, directory, profiles, payload: { instanceId, accountId: account.accountId, expectedRevision: record.revision },
-    async close() { await profiles.close(); await storage.close(); await rm(base, { recursive: true, force: true }); } };
+    close };
 }
 async function finished(service: LaunchService, id: string) {
   const deadline = Date.now() + 8000;
@@ -48,8 +44,8 @@ function history(state: 'exited' | 'unknown', index: number): SavedSession {
     state, revision: 2, startedAt: new Date(Date.UTC(2026, 1, 1) + index).toISOString() } };
 }
 
-test('pre-spawn failure releases the instance across restart, while an uncertain intent and a live session still block', async () => {
-  const f = await fixture(); const service = new LaunchService(f.storage, f.profiles, installer, undefined, () => 8 * 1024 ** 3);
+test('pre-spawn failure releases the instance across restart, while an uncertain intent and a live session still block', async t => {
+  const f = await fixture(t); const service = new LaunchService(f.storage, f.profiles, installer, undefined, () => 8 * 1024 ** 3);
   try {
     await service.initialize();
     const accepted = await service.launch(randomUUID(), f.payload);
@@ -72,8 +68,8 @@ test('pre-spawn failure releases the instance across restart, while an uncertain
   } finally { await service.close(); await f.close(); }
 });
 
-test('memory gating uses the configured heap and reports the local limit through the public task contract', async () => {
-  const f = await fixture(); let physicalGiB = 2;
+test('memory gating uses the configured heap and reports the local limit through the public task contract', async t => {
+  const f = await fixture(t); let physicalGiB = 2;
   const service = new LaunchService(f.storage, f.profiles, installer, undefined, () => physicalGiB * 1024 ** 3);
   try {
     await service.initialize();
@@ -89,8 +85,8 @@ test('memory gating uses the configured heap and reports the local limit through
   } finally { await service.close(); await f.close(); }
 });
 
-test('999 active records admit launch 1000; the next admission archives a settled record and preserves uncertain sessions', async () => {
-  const f = await fixture(); const service = new LaunchService(f.storage, f.profiles, installer);
+test('999 active records admit launch 1000; the next admission archives a settled record and preserves uncertain sessions', async t => {
+  const f = await fixture(t); const service = new LaunchService(f.storage, f.profiles, installer);
   const rows = Array.from({ length: 999 }, (_, i) => history(i === 0 ? 'unknown' : 'exited', i));
   const first = rows[1]!;
   try {
@@ -119,8 +115,8 @@ test('999 active records admit launch 1000; the next admission archives a settle
   } finally { await service.close(); await f.close(); }
 });
 
-test('unavailable capacity accepts no task and a failed journal write returns a queryable cancellation', async () => {
-  const f = await fixture(); const service = new LaunchService(f.storage, f.profiles, installer);
+test('unavailable capacity accepts no task and a failed journal write returns a queryable cancellation', async t => {
+  const f = await fixture(t); const service = new LaunchService(f.storage, f.profiles, installer);
   const digest = createHash('sha256').update(JSON.stringify(f.payload)).digest('hex');
   try {
     await service.initialize();
