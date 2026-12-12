@@ -123,6 +123,8 @@ export function ResourceBrowser({ enabled, kind, libraryOnly, modPlansEnabled, i
     finally { if (activePlanRequest.current === selectedRequest) setCancelling(false); }
   }
   const version = versions.find(v => v.versionId === versionId);
+  const resourceKey = (item: LibraryItem) => [item.projectId, item.versionId, item.fileId].join(':');
+  const published = new Set(library.filter(item => item.downloaded).map(resourceKey));
   function selectProject(project: ResourceProject): void {
     if (selected === project) return;
     setVersions([]); setVersionId(''); setFileId(''); setVersionBusy(true); setSelected(project);
@@ -159,7 +161,7 @@ export function ResourceBrowser({ enabled, kind, libraryOnly, modPlansEnabled, i
           </>}
         </>}
       </aside></div></>}
-    {error && <div className="error-banner" role="alert">{MESSAGES[error]} <button className="text-button" onClick={() => { setRefresh(n => n + 1); }}>{MESSAGES.uiRetry}</button></div>}
+    {error && <div className="error-banner" role="alert">{MESSAGES[error]} {error !== 'resourceLibraryFull' && <button className="text-button" onClick={() => { setRefresh(n => n + 1); }}>{MESSAGES.uiRetry}</button>}</div>}
     <section className="panel library-panel"><div className="section-heading"><h2>{MESSAGES.uiLibrary}</h2><button className="secondary" disabled={!rootId} onClick={() => { void openLibrary(); }}>{MESSAGES.uiOpenLibrary}</button></div>
       {!rootId ? <p className="empty-state">{MESSAGES.chooseRootFirst}</p> : library.length === 0 ? <p className="empty-state">{MESSAGES.uiEmptyLibrary}</p> : [...library].reverse().map(item => {
         const task = tasks.find(t => t.taskId === item.taskId); const failure = item.errorCode ? resourceFailure(item.taskId, item.errorCode, item.taskId) : undefined; return <article className="library-item" key={item.taskId}><div><strong>{item.title}</strong><span className="tag">{item.kind === 'mod' ? MESSAGES.uiMods : item.kind === 'shader' ? MESSAGES.uiShaders : MESSAGES.uiResourcepacks}</span>
@@ -167,10 +169,12 @@ export function ResourceBrowser({ enabled, kind, libraryOnly, modPlansEnabled, i
           {item.downloaded ? <><span className="success">{MESSAGES.uiDownloaded}</span>{item.kind !== 'mod' && item.filename.toLowerCase().endsWith('.zip') &&
             <LibraryAddon key={`${item.taskId}:${addonInstance?.instanceId}:${addonInstance?.revision}`} item={item} instance={addonInstance} />}{item.kind === 'mod' && modPlansEnabled && instance &&
             <button className="secondary" disabled={!!planning || cancelling || instance.state !== 'ready'} onClick={() => { void previewPlan(item); }}>{planning === item.taskId ? MESSAGES.modsPlanning : MESSAGES.modsPlan}</button>}</> : task && <InstallTask initial={task} onSettled={refreshGame} />}
-          {failure && !failure.ok && <p className="form-error" role="alert">{MESSAGES[failure.error.messageKey]}</p>}
+          {item.retryable !== undefined ? <p className="form-error" role="status">{item.retryable ? MESSAGES.resourceRetryPublication
+            : published.has(resourceKey(item)) ? MESSAGES.resourceAlreadyReplaced : <>{MESSAGES.resourceCheckPublication} <code>{item.taskId}</code></>}</p>
+            : failure && !failure.ok && <p className="form-error" role="alert">{MESSAGES[failure.error.messageKey]}</p>}
           {!item.downloaded && !task && <><p>{MESSAGES.taskObservationUnconfirmed}</p><button onClick={() => { void queryTask(item.taskId); }}>{MESSAGES.taskQueryOriginal}</button></>}
           {taskQueryErrors[item.taskId] && <p role="status">{MESSAGES[taskQueryErrors[item.taskId]!]}</p>}
-          {!item.downloaded && task && (['failed', 'cancelled'].includes(task.state) || task.state === 'needsRecovery' && item.retryable) && <button className="secondary" disabled={downloading} onClick={() => { void download(item.projectId, item.versionId, item.fileId, item.taskId); }}>{MESSAGES.uiRetry}</button>}
+          {!published.has(resourceKey(item)) && task && (['failed', 'cancelled'].includes(task.state) || task.state === 'needsRecovery' && item.retryable) && <button className="secondary" disabled={downloading} onClick={() => { void download(item.projectId, item.versionId, item.fileId, item.taskId); }}>{MESSAGES.uiRetry}</button>}
           {plan?.rootVersionId === item.versionId && plan.instanceId === instance?.instanceId && <div className="mod-plan-preview" data-plan-state={plan.state}>
             <strong>{planCancelled ? MESSAGES.modsPlanCancelled : plan.state === 'ready' ? MESSAGES.modsPlanReady : plan.state === 'conflict' ? MESSAGES.modsPlanConflict : MESSAGES.modsPlanUnknown}</strong>
             <p>{MESSAGES.modsPlanFiles}: {plan.items.length} · {MESSAGES.modsPlanDownload}: {size(plan.totalDownloadBytes)}</p>

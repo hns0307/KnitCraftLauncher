@@ -247,6 +247,10 @@ export const MESSAGES = {
   uiChooseAnnouncement: '从左侧选择一条公告查看完整内容。',
 
   resourceNetworkFailed: '资源服务暂时不可用，请检查网络后重试。',
+  resourceLibraryFull: '资源库已达到 512 项上限。可在任务中心取消不需要的下载，等取消完成后重试。若已全部下载，可继续使用现有资源，当前版本暂不支持移除已下载项。',
+  resourceCheckPublication: '请先重启校验。若仍未恢复，请打开资源库，按任务号核对文件夹。可从可信备份恢复，或先将该任务文件夹移到库外保留，再重试下载。任务号',
+  resourceAlreadyReplaced: '同一文件已由其他任务下载完成。此处保留原中断记录。',
+  resourceRetryPublication: '未找到原下载文件，可重试下载。原任务记录将保留。',
   resourceDiskFull: '磁盘空间不足，请释放游戏目录所在磁盘的空间后重试。', resourceDiskPermission: '无法写入资源，请检查目标目录的写入权限。',
   resourceFileExists: '目标实例中已有同名文件，原文件已保留。', resourceAttach: '添加到实例', resourceConfirmAttach: '确认添加', resourceCancelAttach: '取消',
   resourceAttachTarget: '目标实例', resourceAttached: '已添加到', resourceChooseIsolated: '请先选择一个已就绪的隔离实例。',

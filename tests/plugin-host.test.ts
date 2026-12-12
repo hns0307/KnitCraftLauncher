@@ -246,8 +246,11 @@ test('an inactive task provider leaves its original task history readable and ca
   const root = '00000000-0000-4000-8000-000000000002';
   const stored = { taskId, ownerId: root, kind: 'download',
     execution: { state: 'queued', revision: 2, attempt: 0, lastSequence: 0, bytesDone: 0 } } as const;
+  const archived = { ...stored, taskId: '00000000-0000-4000-8000-000000000003',
+    execution: { ...stored.execution, state: 'failed', revision: 4 } } as const;
   const repository = {
-    get: async (owner: string, id: string) => owner === root && id === taskId ? stored : undefined,
+    get: async (owner: string, id: string) => owner === root ? [stored, archived].find(task => task.taskId === id) : undefined,
+    listTasks: async () => [stored, archived],
     readResources: async () => ({ data: { rootId: root, items: [{ taskId }] } }),
     readModJobs: async () => undefined, readModConfirmations: async () => [],
   } as unknown as NonNullable<ReturnType<ConstructorParameters<typeof TaskProviders>[0]>>;
@@ -263,7 +266,8 @@ test('an inactive task provider leaves its original task history readable and ca
   assert.equal((await tasks.get(root, taskId))?.snapshot.state, 'queued');
   live = false;
   const history = await tasks.list(root);
-  assert.deepEqual(history.map(item => [item.taskId, item.state, item.revision]), [[taskId, 'needsRecovery', 2]]);
+  assert.deepEqual(history.map(item => [item.taskId, item.state, item.revision]), [[taskId, 'needsRecovery', 2], [archived.taskId, 'failed', 4]]);
+  assert.equal((await tasks.get(root, archived.taskId))?.snapshot.state, 'failed');
   assert.equal((await tasks.get(root, taskId))?.snapshot.taskId, taskId);
   await assert.rejects(tasks.cancel(root, taskId), { code: 'UNAVAILABLE' });
   assert.equal(writes, 1);

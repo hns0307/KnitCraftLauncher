@@ -4,6 +4,7 @@ import type { InstanceData, TaskSnapshot } from '../shared/contracts/instances.j
 import type { AdditionalTasks } from '../ipc/installer-adapter.js';
 import type { TaskKind, StoredTask } from '../services/storage/tasks.js';
 import type { StorageClient } from '../services/workers/storage-client.js';
+import { downloadHistory } from '../services/resources/history.js';
 
 export type ProviderTask = Exclude<TaskSnapshot['kind'], 'install'>;
 type HistoricalTask = 'download' | 'mod-check' | 'mod-install';
@@ -60,8 +61,11 @@ export class TaskProviders implements AdditionalTasks {
     const history: TaskSnapshot[] = [];
     for (const kind of missing) {
       try {
-        const index = kind === 'download' ? (await storage.readResources())?.data
-          : kind === 'mod-check' ? (await storage.readModJobs())?.data : undefined;
+        if (kind === 'download') {
+          for (const task of await downloadHistory(storage, root)) history.push(projectHistory(task, kind));
+          continue;
+        }
+        const index = kind === 'mod-check' ? (await storage.readModJobs())?.data : undefined;
         const items = kind === 'mod-install' ? (await storage.readModConfirmations()).map(item => item.task)
           : index?.rootId === root ? index.items : [];
         for (const item of items) {

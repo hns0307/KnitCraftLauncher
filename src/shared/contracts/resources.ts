@@ -5,6 +5,7 @@ import type { MessageKey } from '../locales/messages.js';
 export const RESOURCE_SEARCH_CHANNELS = ['resources:search', 'resources:versions'] as const;
 export const RESOURCE_LIBRARY_CHANNELS = ['resources:download', 'resources:library', 'resources:open', 'resources:addToInstance'] as const;
 export const RESOURCE_CHANNELS = [...RESOURCE_SEARCH_CHANNELS, ...RESOURCE_LIBRARY_CHANNELS] as const;
+export const RESOURCE_LIBRARY_LIMIT = 512;
 export type ResourceChannel = typeof RESOURCE_CHANNELS[number];
 export type ResourceKind = 'mod' | 'resourcepack' | 'shader';
 export interface ResourceQuery { kind: ResourceKind; query: string; gameVersion: string; loader: string; offset: number }
@@ -42,6 +43,8 @@ export interface ResourcesBridge {
 }
 export interface ResourceDispatcher { <C extends ResourceChannel>(channel: C, payload: ResourcePayloads[C], requestId: string): Promise<ResourceData[C]> }
 export class ResourceContractError extends Error { constructor(readonly code: ResourceCode) { super(code); this.name = 'ResourceContractError'; } }
+/** Admission-only reason; never persisted in a library record or used as a new wire error code. */
+export class ResourceLibraryFullError extends ResourceContractError { constructor() { super('UNAVAILABLE'); } }
 export const resourceId = (x: unknown): x is string => typeof x === 'string' && /^[a-zA-Z0-9]{8}$/.test(x);
 const text = (x: unknown, max: number): x is string => typeof x === 'string' && x.length <= max && !/[\p{C}]/u.test(x);
 const integer = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0;
@@ -81,7 +84,7 @@ export function isResourceData<C extends ResourceChannel>(x: unknown, channel: C
     exactObject(p, ['projectId', 'title', 'author', 'description', 'downloads', 'kind']) && resourceId(p.projectId) && text(p.title, 200) && text(p.author, 200) && text(p.description, 1000) && integer(p.downloads) && resourceKind(p.kind));
   if (channel === 'resources:versions') return exactObject(x, ['items']) && Array.isArray(x.items) && x.items.length <= 100 && x.items.every(isResourceVersion);
   if (channel === 'resources:download') return exactObject(x, ['taskId']) && typeof x.taskId === 'string' && UUID_PATTERN.test(x.taskId);
-  if (channel === 'resources:library') return exactObject(x, ['items']) && Array.isArray(x.items) && x.items.length <= 512 && x.items.every(item => {
+  if (channel === 'resources:library') return exactObject(x, ['items']) && Array.isArray(x.items) && x.items.length <= RESOURCE_LIBRARY_LIMIT && x.items.every(item => {
     if (typeof item !== 'object' || item === null) return false;
     const { retryable, ...row } = item;
     return (retryable === undefined || typeof retryable === 'boolean' && !row.downloaded) && isLibraryItem(row);
@@ -103,6 +106,8 @@ export function isResourceResult<C extends ResourceChannel>(x: unknown, requestI
   if (!exactObject(x, ['contractVersion', 'requestId', 'ok', typeof x === 'object' && x !== null && 'ok' in x && x.ok === true ? 'data' : 'error']) || x.contractVersion !== 1 || x.requestId !== requestId) return false;
   if (x.ok === true) return isResourceData(x.data, channel);
   if (x.ok !== false || !exactObject(x.error, ['category', 'code', 'messageKey', 'traceId', 'retryable']) || typeof x.error.code !== 'string' || !Object.hasOwn(ERRORS, x.error.code) || typeof x.error.traceId !== 'string' || !UUID_PATTERN.test(x.error.traceId)) return false;
+  if (channel === 'resources:download' && x.error.messageKey === 'resourceLibraryFull')
+    return x.error.code === 'UNAVAILABLE' && x.error.category === 'biz' && x.error.retryable === false;
   return x.error.category === ERRORS[x.error.code as ResourceCode].category && x.error.messageKey === ERRORS[x.error.code as ResourceCode].key
     && x.error.retryable === (!['INVALID_ARGUMENT', 'INVALID_SENDER', 'UNSUPPORTED_CONTRACT', 'NEEDS_RECOVERY'].includes(x.error.code));
 }
