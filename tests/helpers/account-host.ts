@@ -5,42 +5,50 @@ import path from 'node:path';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { IpcMainInvokeEvent } from 'electron';
+import type { MainPlugin } from '../../src/main/plugin-host.js';
 import { PluginHost } from '../../src/main/plugin-host.js';
 import { openPluginSettings } from '../../src/main/plugin-settings.js';
 import { TaskProviders } from '../../src/main/task-providers.js';
 import storage from '../../src/plugins/storage/manifest.js';
 import profiles from '../../src/plugins/profiles/manifest.js';
 import microsoft from '../../src/plugins/microsoft/manifest.js';
+import skin from '../../src/plugins/skin/manifest.js';
+import center from '../../src/plugins/skin-center/manifest.js';
 import accounts from '../../src/plugins/accounts-online/manifest.js';
 import { isOnlineAccountsResult, ONLINE_ACCOUNTS_CHANNEL } from '../../src/shared/contracts/online-accounts.js';
 import type { OnlineAccountsAction } from '../../src/shared/contracts/online-accounts.js';
 import { temporaryDirectory } from './installation.js';
 
-async function accountPlugins() {
+async function accountPlugins(includeSkin: boolean) {
   const hooks = registerHooks({
     resolve(specifier, context, next) {
       if (specifier === 'electron' || specifier === '@azure/msal-node') {
         return { shortCircuit: true, url: new URL('./account-desktop.js', import.meta.url).href };
       }
+      if (specifier === '../../services/skin/service.js' && context.parentURL === new URL('../../src/plugins/skin/main.js', import.meta.url).href) {
+        return { shortCircuit: true, url: new URL('./skin-service.js', import.meta.url).href };
+      }
       return next(specifier, context);
     },
   });
   try {
-    return [
+    const plugins: MainPlugin[] = [
       { manifest: storage, entry: (await import('../../src/plugins/storage/main.js')).default },
       { manifest: profiles, entry: (await import('../../src/plugins/profiles/main.js')).default },
       { manifest: microsoft, entry: (await import('../../src/plugins/microsoft/main.js')).default },
       { manifest: accounts, entry: (await import('../../src/plugins/accounts-online/main.js')).default },
     ];
+    if (includeSkin) plugins.push({ manifest: skin, entry: (await import('../../src/plugins/skin/main.js')).default }, { manifest: center });
+    return plugins;
   } finally { hooks.deregister(); }
 }
 
 /** Start the real account plugins with a private storage worker and a scripted game-service transport. */
-export async function accountHost(t: TestContext) {
+export async function accountHost(t: TestContext, { includeSkin = false } = {}) {
   const stack = new AsyncDisposableStack();
   t.after(() => stack.disposeAsync());
   const userData = await temporaryDirectory(stack, 'oucl-account-host-');
-  const plugins = await accountPlugins();
+  const plugins = await accountPlugins(includeSkin);
   const bundled = plugins.map(plugin => plugin.manifest.id);
   const handlers = new Map<string, (event: IpcMainInvokeEvent, input: unknown) => unknown>();
   const game = { token: randomUUID(), profile: { id: randomUUID().replaceAll('-', ''), name: 'FixtureUser' },

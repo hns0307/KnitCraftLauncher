@@ -1,67 +1,23 @@
 import assert from 'node:assert/strict';
-import { createCipheriv, createDecipheriv, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { crc32, deflateSync } from 'node:zlib';
+import { accountVault } from './helpers/account-desktop.js';
+import { METADATA, OTHER, profileResponse, response, ROLE, ROOT, texturePng } from './helpers/skin-provider.js';
 import { handleSkin } from '../src/ipc/skin.js';
 import { SkinContractError } from '../src/shared/contracts/skin.js';
 import { skinHttpsUrl } from '../src/services/skin/http.js';
 import { validateSkinPng } from '../src/services/skin/provider.js';
 import { SkinService } from '../src/services/skin/service.js';
-import type { SkinHttpResponse, SkinTransport } from '../src/services/skin/http.js';
-import type { SkinSecretStorage } from '../src/services/skin/service.js';
-
-const ROLE = { id: 'aabbccddeeff412395574433221100ff', name: 'ExampleRole' };
-const OTHER = { id: 'babbccddeeff412395574433221100ff', name: 'OtherRole' };
-const ROOT = 'https://auth.example.org/api/yggdrasil/';
-const key = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const METADATA = { meta: { serverName: 'Example Skin', implementationName: 'Yggdrasil API for Blessing Skin', links: { homepage: 'https://skin.example.org/' } },
-  skinDomains: ['cdn.example.org'], signaturePublickey: key.publicKey.export({ format: 'pem', type: 'spki' }).toString() };
-function response(status: number, body?: unknown, headers?: Record<string, string>): SkinHttpResponse {
-  return { status, body: body === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(body)), headers: new Headers(headers) };
-}
-function pngChunk(kind: string, bytes: Buffer): Buffer {
-  const type = Buffer.from(kind); const chunk = Buffer.alloc(bytes.length + 12);
-  chunk.writeUInt32BE(bytes.length); type.copy(chunk, 4); bytes.copy(chunk, 8);
-  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
-  return chunk;
-}
-function texturePng(): Buffer {
-  const header = Buffer.alloc(13); header.writeUInt32BE(64); header.writeUInt32BE(64, 4); header[8] = 8; header[9] = 6;
-  const pixels = Buffer.alloc(64 * (64 * 4 + 1), 0);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk('IHDR', header),
-    pngChunk('IDAT', deflateSync(pixels)), pngChunk('IEND', Buffer.alloc(0))]);
-}
-function vault(): SkinSecretStorage {
-  const keyMaterial = randomBytes(32);
-  return {
-    encrypt: async text => {
-      const iv = randomBytes(12); const cipher = createCipheriv('aes-256-gcm', keyMaterial, iv);
-      const data = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
-      return Buffer.concat([iv, cipher.getAuthTag(), data]);
-    },
-    decrypt: async bytes => {
-      const decipher = createDecipheriv('aes-256-gcm', keyMaterial, bytes.subarray(0, 12));
-      decipher.setAuthTag(bytes.subarray(12, 28));
-      return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString('utf8');
-    },
-  };
-}
-function profileResponse() {
-  const value = Buffer.from(JSON.stringify({ profileId: ROLE.id, textures: {
-    SKIN: { url: 'https://cdn.example.org/verified.png', metadata: { model: 'slim' } },
-  } })).toString('base64');
-  const signature = sign('RSA-SHA1', Buffer.from(value), key.privateKey).toString('base64');
-  return { ...ROLE, properties: [{ name: 'textures', value, signature }, { name: 'uploadableTextures', value: 'skin' }] };
-}
+import type { SkinTransport } from '../src/services/skin/http.js';
 
 test('ALI discovery, role selection, encrypted rotation, verified textures, upload receipt and logout use a single confirmed site', async t => {
   const parent = await realpath(tmpdir());
   const directory = await mkdtemp(path.join(parent, 'oucl-skin-'));
   t.after(async () => { assert.equal(path.dirname(directory), parent); await rm(directory, { recursive: true, force: true }); });
-  const secrets = vault();
+  const secrets = accountVault();
   const png = texturePng();
   const requests: string[] = [];
   let rotated = false;
