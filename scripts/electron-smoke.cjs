@@ -2,6 +2,7 @@ const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { capturePageEvidence } = require('./smoke-page-capture.cjs');
 const { seedSave, verifyGameReadSave, verifyRelocation, verifySave } = require('./portable-relocation-fixture.cjs');
 
 app.disableHardwareAcceleration();
@@ -545,9 +546,13 @@ async function run(window) {
       })()`);
       assert.ok(shown, name);
     }
+    const pageScreenshots = {};
     for (const name of Object.keys(pages)) {
       await openPage(name);
-      await writeFile(path.join(directory, `${name === 'announcements' ? 'forum' : name}.png`), (await window.webContents.capturePage()).toPNG());
+      const { png, ...evidence } = await capturePageEvidence(window.webContents, name, pages[name], pageScreenshots);
+      const file = `${name === 'announcements' ? 'forum' : name}.png`;
+      await writeFile(path.join(directory, file), png);
+      pageScreenshots[name] = { file, ...evidence };
       const overflow = await window.webContents.executeJavaScript('document.documentElement.scrollWidth > innerWidth'); assert.equal(overflow, false, name);
     }
     if (campus) await verifyWorkbench(window);
@@ -563,9 +568,11 @@ async function run(window) {
       return {changed, stale, actual:await window.oucl.getSettings()};
     })()`);
     assert.equal(settings.changed.ok,true); assert.equal(settings.stale.error.code,'REVISION_CONFLICT'); assert.equal(settings.actual.data.memoryMiB,1024);
-    window.setSize(720, 520); await openPage('home'); await new Promise(resolve=>setTimeout(resolve,150));
+    window.setSize(720, 520); await openPage('home');
+    await until(window, "matchMedia('(max-width: 740px)').matches");
+    const smallWindow = await capturePageEvidence(window.webContents, 'home', pages.home, {});
     assert.equal(await window.webContents.executeJavaScript('document.documentElement.scrollWidth > innerWidth'),false);
-    await writeFile(path.join(directory,'small-window.png'),(await window.webContents.capturePage()).toPNG());
+    await writeFile(path.join(directory, 'small-window.png'), smallWindow.png);
     const report = {
       timestamp: new Date().toISOString(), status: 'PASS', electron: process.versions.electron, node: process.versions.node,
       contextIsolation: prefs.contextIsolation, sandbox: prefs.sandbox, nodeIntegration: prefs.nodeIntegration,
@@ -575,7 +582,7 @@ async function run(window) {
       rootsList: 'PASS', directoryButtonRendered: true, nativePickerSelected: false,
       officialCatalogLoaded: !offlineCatalog, localCatalogFixture: offlineCatalog, visibleCatalogItems: catalog.count, firstCatalogVersion: catalog.first,
       offlineFixtureLaunchAndStop: !!process.env.OUCL_SMOKE_JAVA, versionSelectionRendered: confirmation.selected, loaderChoices: confirmation.loaderChoices, installationBlockedWithoutRoot: confirmation.disabledWithoutRoot,
-      pagesRendered: Object.keys(pages), smallWindowNoHorizontalOverflow: true, settingsSaveAndConflict: true,
+      pagesRendered: Object.keys(pages), pageScreenshots, smallWindowNoHorizontalOverflow: true, settingsSaveAndConflict: true,
       packagedPayload: false,
     };
     await writeFile(path.join(directory, 'smoke.json'), JSON.stringify(report, null, 2));
