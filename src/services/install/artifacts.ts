@@ -1,10 +1,11 @@
-import { lstat, mkdtemp, rename } from 'node:fs/promises';
+import { mkdtemp, rename } from 'node:fs/promises';
 import path from 'node:path';
 import type { StorageClient } from '../workers/storage-client.js';
 import type { DownloadPreferences } from '../../shared/contracts/download-preferences.js';
 import type { JavaPackage } from '../java/runtime.js';
+import { verifyJavaTree } from '../java/relocation.js';
 import { ensureChildDirectory } from './instance-files.js';
-import { guardDirectory, hasCode as fileHasCode } from '../storage/files.js';
+import { guardDirectory } from '../storage/files.js';
 import { InstallerError } from './installer-error.js';
 import { HashPool } from '../workers/hash-pool.js';
 import { NativeExtractor } from '../workers/native-extractor.js';
@@ -77,22 +78,18 @@ export class InstallArtifacts {
     return this.runtime;
   }
 
+  /** Verify the previously registered package in the current library before any probe runs. */
+  async findMovedJava(manifestSha1: string, signal: AbortSignal): Promise<string | undefined> {
+    return verifyJavaTree(await this.open(), manifestSha1, { journal: this.storage }, signal);
+  }
+
   /** Publishes an immutable, content-addressed official JVM only after all files verify. Never overwrites an existing runtime. */
   async prepareJava(pack: JavaPackage, consumerId: string, signal: AbortSignal): Promise<string> {
     const runtime = await this.open();
     const parent = await ensureChildDirectory(runtime.dataDirectory, 'runtimes', 'java');
     const destination = path.join(parent, pack.digest);
-    let exists = false;
-    try { await guardDirectory(destination); exists = true; } catch (error) { if (!fileHasCode(error, 'ENOENT')) throw error; }
-    if (exists) {
-      for (const file of pack.files) {
-        if (signal.aborted) throw new InstallerError('CANCELLED');
-        const target = path.join(destination, file.relative); await guardDirectory(path.dirname(target));
-        const stat = await lstat(target); if (!stat.isFile() || stat.isSymbolicLink()) throw new InstallerError('NEEDS_RECOVERY');
-        const hash = await runtime.hashes.hash(target, { maximumBytes: file.spec.expected.size, signal });
-        if (hash.size !== file.spec.expected.size || hash.sha1 !== file.spec.expected.digest) throw new InstallerError('NEEDS_RECOVERY');
-      }
-    } else {
+    const existing = await verifyJavaTree(runtime, pack.digest, { pack }, signal);
+    if (!existing) {
       const staging = await mkdtemp(path.join(parent, '.preparing-'));
       // Interrupted staging is never a published runtime. Verified objects remain resumable in the shared store.
       for (const file of pack.files) {

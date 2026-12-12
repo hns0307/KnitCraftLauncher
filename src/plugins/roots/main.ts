@@ -11,7 +11,7 @@ export default async function activate(context: PluginContext): Promise<void> {
   const roots = new RootService(context.require('storage'), [app.getAppPath(), process.resourcesPath, userData], () => {
     const artifacts = context.get('artifacts');
     return artifacts ? artifacts.reserveRelocation() : () => {};
-  });
+  }, context.environment.worker('entry.cjs'));
   if (portableGameDirectory) {
     try { await roots.ensureDefault(portableGameDirectory); }
     catch { console.warn(JSON.stringify({ level: 'warn', event: 'default-root-unavailable', code: 'ROOT_UNAVAILABLE' })); }

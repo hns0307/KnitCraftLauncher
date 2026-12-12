@@ -586,3 +586,42 @@ test('an interrupted website pack keeps its cancelled task and retries in a new 
     assert.deepEqual(await readFile(file), archive);
   } finally { await restarted.close(); await reopened.close(); }
 });
+
+test('root selection rebinds both installed game views and resource links before reopening offline', windowsInstallation, async t => {
+  const { RootService } = await import('../src/services/roots/service.js');
+  const { publishResources } = await import('./helpers/resource-relocation.js');
+  const { lstat, rename } = await import('node:fs/promises');
+  const f = await fixture(t, 'fabric', '1.20.1');
+  const accepted = await f.service.create(request(401), { ...input, mcVersionId: '1.20.1' });
+  const { instance } = await finished(f.service, accepted.taskId);
+  assert.ok(instance); assert.equal(instance.state, 'ready');
+  await f.service.close();
+  const { first, second, copy } = await publishResources(f.storage, f.dataDirectory, rootId);
+  assert.equal((await f.storage.readInstallation())?.data.dataDirectory, await realpath(f.dataDirectory));
+  const originalCopy = await lstat(copy.file(f.dataDirectory));
+  const destination = path.join(f.root, 'moved');
+  await rename(f.dataDirectory, destination);
+  f.offline();
+  const roots = new RootService(f.storage, [f.metadataDirectory], undefined, entry);
+  assert.equal((await roots.list()).items[0]?.available, false);
+  const selection = await roots.choose(async () => destination);
+  assert.equal(selection.selection, 'chosen'); assert.equal(selection.rootId, rootId);
+  assert.equal((await roots.list()).items[0]?.available, true);
+  const moved = await realpath(destination);
+  for (const row of [first, second, copy]) {
+    assert.deepEqual(await readFile(row.file(moved)), row.body);
+    if (row.mode === 'symlink') assert.equal(await realpath(row.file(moved)), row.target(moved));
+  }
+  assert.equal((await lstat(copy.file(moved))).ino, originalCopy.ino);
+  await f.storage.close();
+  const reopened = await StorageClient.open(entry, f.metadataDirectory);
+  try {
+    const restarted = f.createService(reopened);
+    try {
+      await restarted.initialize();
+      const verified = await restarted.prepareLaunch(instance.instanceId, instance.revision, new AbortController().signal);
+      assert.equal(verified.layout.gameDirectory, path.join(moved, 'roots', rootId, '.minecraft', 'versions', instance.instanceId));
+      assert.equal((await reopened.readInstallation())?.data.dataDirectory, moved);
+    } finally { await restarted.close(); }
+  } finally { await reopened.close(); }
+});
