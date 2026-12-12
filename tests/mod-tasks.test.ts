@@ -40,7 +40,7 @@ test('public Mod admission shares task listing, reconnect snapshots and joined c
     throw new ModInventoryError('CANCELLED');
   } }, inspection);
   const unexpected = async (): Promise<never> => { throw new Error('UNEXPECTED_INSTALLER_ACCESS'); };
-  const adapter = new InstallerAdapter({ create: unexpected, list: async () => [], task: unexpected, cancel: unexpected }, storage, service);
+  const adapter = new InstallerAdapter({ create: unexpected, list: async () => [], listTasks: async () => [], task: unexpected, cancel: unexpected }, storage, service);
   try {
     const requestId = randomUUID(); const admitted = await handleMods('mods:list', { contractVersion: 1, requestId, payload: input }, true, randomUUID(), modDispatcher(service));
     assert.ok(admitted.ok); const taskId = admitted.data.taskId; await scanning;

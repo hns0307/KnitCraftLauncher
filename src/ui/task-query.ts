@@ -87,7 +87,8 @@ export class TaskQuerySession {
     this.history = new PageReader(task => task.taskId, cursor => bridge.listTasks({ limit: 100, ...(cursor ? { cursor } : {}) }));
     this.instances = new PageReader(item => item.instanceId, cursor => bridge.listInstances({ rootId, limit: 100, ...(cursor ? { cursor } : {}) }));
   }
-  async load(valid: () => boolean, historyMore = false): Promise<TaskQueryView> {
+  /** Publish initial pages before slower history and active-state scans consume the remaining read budget. */
+  async load(valid: () => boolean, historyMore = false, publish?: (view: TaskQueryView) => void): Promise<TaskQueryView> {
     const started = Date.now(); let calls = 0;
     const pages = new Map<object, number>();
     const allowed = (): boolean => valid() && calls < 40 && Date.now() - started < 10000;
@@ -104,7 +105,14 @@ export class TaskQuerySession {
     // A small complete snapshot is cheaper than nine filtered scans (the adapter reads all domains per filter).
     // Larger histories still get every active/recovery filter before any filter receives page two.
     if (!this.historyStarted) {
-      if (await read(this.history)) this.historyStarted = true;
+      // Queue the instance page first. Both reads still pass through the shared renderer budget.
+      const firstInstances = read(this.instances);
+      const firstHistory = read(this.history);
+      if (await firstInstances && !this.instances.error && valid()) publish?.(this.view());
+      if (await firstHistory) {
+        this.historyStarted = true;
+        if (!this.history.done && !this.history.error && valid()) publish?.(this.view());
+      }
       if (!this.history.done) await read(this.history);
       this.unfilteredComplete = this.history.done;
     }

@@ -13,6 +13,7 @@ import { parseAssetIndex } from '../../core/install/assets.js';
 import { aliasAssetViews, assetIndexAlias, planVanillaInstall } from '../../core/install/plan.js';
 import { applyWorkerEvent, controlTask } from '../../core/task/machine.js';
 import type { Execution, WorkerEvent } from '../../core/task/machine.js';
+import { TASK_PAGE_SIZE } from '../storage/tasks.js';
 import type { StoredTask } from '../storage/tasks.js';
 import type { InstanceRecord, InstanceSummary } from '../storage/instance-records.js';
 import { parseInstanceSummary } from '../storage/instance-records.js';
@@ -60,6 +61,7 @@ function canonicalLoaderInput(input: CreateLoaderInstanceInput): CreateInput {
   return { rootId: input.rootId.toLowerCase(), mcVersionId: input.mcVersionId, displayName: input.displayName,
     isolation: input.isolation, loader: { ...input.loader } };
 }
+interface InstallTaskView { task: StoredTask; stage: string; instance?: InstanceSummary }
 interface LiveInstall { task: StoredTask; stage: string; controller: AbortController; done: Promise<void>; changes: Promise<void>; progress?: InstallDownloadProgress; progressWrite?: Promise<void>; failure?: unknown }
 function isInstallerMetadata(value: PreparedInstallMetadata | PreparedLoaderMetadata | PreparedInstallerMetadata): value is PreparedInstallerMetadata {
   return 'loader' in value && (value.loader.kind === 'forge' || value.loader.kind === 'neoforge');
@@ -327,12 +329,34 @@ export class InstallerService {
     }
     return result;
   }
+  private taskView(rootId: string, taskId: string, stored: StoredTask | undefined, instance?: InstanceSummary): InstallTaskView {
+    const live = this.live.get(taskId);
+    const task = live?.task ?? stored;
+    if (!task || task.taskId !== taskId || task.ownerId !== rootId || task.kind !== 'install') throw new InstallerError('INSTANCE_NOT_FOUND');
+    return { task, stage: live?.stage ?? (task.execution.state === 'completed' ? 'completed' : instance?.state ?? task.execution.state), ...(instance ? { instance } : {}) };
+  }
+
+  /** Joins only indexed installations, preserving index order and the current phase of live tasks. */
+  async listTasks(rootId: string): Promise<InstallTaskView[]> {
+    const instances = new Map<string, InstanceSummary>();
+    for (const item of await this.list(rootId)) if (!instances.has(item.taskId)) instances.set(item.taskId, item);
+    const tasks = new Map<string, StoredTask>();
+    let after: string | undefined;
+    while (tasks.size < instances.size) {
+      const page = await this.storage.listTasks(rootId, 'install', after);
+      for (const task of page) if (instances.has(task.taskId)) tasks.set(task.taskId, task);
+      if (page.length < TASK_PAGE_SIZE) break;
+      after = page.at(-1)!.taskId;
+    }
+    return [...instances].map(([id, item]) => this.taskView(rootId, id, tasks.get(id), item));
+  }
+
   /** Returns the current task plus a redacted phase; this API contains no paths or raw upstream documents. */
-  async task(rootId: string, taskId: string): Promise<{ task: StoredTask; stage: string; instance?: InstanceSummary }> {
+  async task(rootId: string, taskId: string): Promise<InstallTaskView> {
     const task = this.live.get(taskId)?.task ?? await this.storage.get(rootId, taskId);
     if (!task || task.ownerId !== rootId || task.kind !== 'install') throw new InstallerError('INSTANCE_NOT_FOUND');
     const instance = (await this.list(rootId)).find(item => item.taskId === taskId);
-    return { task, stage: this.live.get(taskId)?.stage ?? (task.execution.state === 'completed' ? 'completed' : instance?.state ?? task.execution.state), ...(instance ? { instance } : {}) };
+    return this.taskView(rootId, taskId, task, instance);
   }
   /** Cancellation is durably requested before aborting owned consumers; commit cannot be undone. */
   async cancel(rootId: string, taskId: string): Promise<void> {

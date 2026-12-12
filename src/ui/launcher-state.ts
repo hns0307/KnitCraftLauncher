@@ -9,6 +9,7 @@ export type LauncherAccount = AccountSummary | OnlineAccountSummary;
 import type { InstanceSummary, TaskSnapshot } from '../shared/contracts/instances.js';
 import type { InstanceLoaderIdentity } from '../shared/contracts/instances-v2.js';
 import type { MessageKey } from '../shared/locales/messages.js';
+import type { TaskQueryView } from './task-query.js';
 import { rendererTaskReads, TaskQuerySession } from './task-query.js';
 
 export type Page = string;
@@ -31,7 +32,7 @@ let profileGeneration = 0;
 let rootGeneration = 0;
 const preferredInstances = new Map<string, string>();
 const pendingTaskReads = new Set<string>();
-let current: { rootId: string; session: TaskQuerySession; busy: boolean; generation: number } | undefined;
+let current: { rootId: string; session: TaskQuerySession; busy: boolean; refreshQueued?: boolean; generation: number } | undefined;
 
 const ACCOUNT_SELECTION = 'knitcraft.launch.v1.account';
 const instanceSelection = (rootId: string): string => `knitcraft.launch.v1.instance:${rootId}`;
@@ -113,7 +114,12 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   },
   refreshSettings: async () => { if (!window.oucl) return; const result = await window.oucl.getSettings(); if (result.ok) { if (result.data.revision >= (get().settings?.revision ?? 0)) set({ settings: result.data }); } else set({ error: result.error.messageKey }); },
   refreshGame: async () => {
-    const rootId = get().rootId, bridge = window.oucl; if (!bridge || !rootId || current?.busy) return;
+    const rootId = get().rootId, bridge = window.oucl; if (!bridge || !rootId) return;
+    if (current?.busy) {
+      // A completion may arrive after publishing the first page but before history finishes.
+      if (!get().historyBrowsing) current.refreshQueued = true;
+      return;
+    }
     set({ historyBrowsing: false });
     const ticket = ++generation; const valid = (): boolean => generation === ticket && get().rootId === rootId;
     async function read<T>(operation: () => Promise<T>): Promise<T> {
@@ -123,18 +129,19 @@ export const useLauncher = create<LauncherState>((set, get) => ({
       listTasks: query => read(() => bridge.listTasks(query)), listInstances: query => read(() => bridge.listInstances(query)),
       getTask: taskId => read(() => bridge.getTask(taskId)),
     }, rootId, get().tasks) };
+    const firstPages = get().loadMoreGame();
     // Loader identity is supplementary; it does not establish instance-list completeness.
     void read(() => bridge.listInstancesV2(rootId)).then(result => {
       if (valid() && result.ok) set({ instanceLoaders: Object.fromEntries(result.data.items.map(item => [item.instanceId, item.loader])) });
     }).catch(() => {});
-    await get().loadMoreGame();
+    await firstPages;
   },
   loadMoreGame: async (history = false) => {
     const selected = current; if (!selected || selected.busy) return;
     const valid = (): boolean => current === selected && generation === selected.generation && get().rootId === selected.rootId;
     selected.busy = true; set({ gameListBusy: true, historyBrowsing: history || get().historyBrowsing });
-    try {
-      const view = await selected.session.load(() => valid() && !document.hidden, history); if (!valid()) return;
+    const publish = (view: TaskQueryView): void => {
+      if (!valid()) return;
       const instanceMap = new Map((view.instancesComplete ? [] : get().instances).map(item => [item.instanceId, item]));
       for (const item of view.instances) if (item.revision >= (instanceMap.get(item.instanceId)?.revision ?? 0)) instanceMap.set(item.instanceId, item);
       const instances = [...instanceMap.values()];
@@ -146,8 +153,17 @@ export const useLauncher = create<LauncherState>((set, get) => ({
         ?? instances.find(item => item.state === 'ready')?.instanceId ?? instances[0]?.instanceId;
       set({ ...view, tasks: [...tasks.values()], instances, instanceId,
         error: get().error, gameListError: view.error ? 'unavailable' : undefined });
+    };
+    try {
+      publish(await selected.session.load(() => valid() && !document.hidden, history, publish));
     } catch { if (valid()) set({ gameListError: 'unavailable' }); }
-    finally { selected.busy = false; if (valid()) set({ gameListBusy: false }); }
+    finally {
+      selected.busy = false;
+      if (valid()) {
+        if (selected.refreshQueued && !document.hidden) await get().refreshGame();
+        else set({ gameListBusy: false });
+      }
+    }
   },
   queryTask: async taskId => {
     const bridge = window.oucl, ticket = generation, rootId = get().rootId; if (!bridge || !rootId) return;
