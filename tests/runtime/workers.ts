@@ -1,4 +1,6 @@
 import { app } from 'electron';
+import { accountSecrets } from '../../src/main/account-secrets.js';
+import { checkSkinStorage } from '../helpers/skin-storage.js';
 import { checkWindowsAccountStorage } from './windows-account-storage.js';
 import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -33,6 +35,8 @@ void app.whenReady().then(async () => {
   const pool = new HashPool(entry, 2);
   try {
     const windowsAccountStorage = await checkWindowsAccountStorage(root);
+    if (process.platform === 'win32') await checkSkinStorage(root, accountSecrets);
+    const windowsSkinStorage = process.platform === 'win32' ? 'verified' : 'not-windows';
     const storeDirectory = path.join(root, 'metadata'); await mkdir(storeDirectory);
     const ownerId = '00000000-0000-4000-8000-000000000001';
     const requestId = '00000000-0000-4000-8000-000000000002';
@@ -164,7 +168,7 @@ void app.whenReady().then(async () => {
     await objects.close(); objects = undefined;
     await client.close(); client = undefined; await pool.close();
     console.log('OUCL_WORKERS_RESULT:' + JSON.stringify({ status: 'PASS', electron: process.versions.electron, node: process.versions.node,
-      windowsAccountStorage, builtWorkerUsed: true, storageAcceptanceIdempotent: true, interruptedTaskProtected: true, hashBytes: result.size,
+      windowsAccountStorage, windowsSkinStorage, builtWorkerUsed: true, storageAcceptanceIdempotent: true, interruptedTaskProtected: true, hashBytes: result.size,
       hashElapsedMs, hashMatched: true, parentEventLoopTicks: ticks,
       progressEvents, cancellationJoined: true, fileHandleReleased: true, objectDeduplicated: true, provenanceSeparated: true,
       objectIndexRebuilt: true, durableTaskPreserved: true, artifactTransferVerified: true,

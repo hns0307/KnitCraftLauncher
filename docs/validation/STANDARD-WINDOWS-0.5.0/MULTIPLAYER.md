@@ -10,6 +10,12 @@
 - [夹具](../../../tests/fixtures/multiplayer-engine.ts)替代 Windows 接口、游戏进程归属、归档准备和 EasyTier 引擎。未执行 EasyTier，未接入外部网络或私有中继。路由提示来自合成节点数据。
 - Electron 45 离线冒烟已在 Linux 标准版和精简版通过。标准版在此平台不发布联机能力，精简版无联机桥或入口。[Windows 冒烟脚本](../../../scripts/smoke-multiplayer.cjs)还检查标准版和校园版的工具箱入口、握手能力及 IPC 通道，在停用联机期间执行离线 JVM 夹具，复启后检查空房间。Windows 结果以 PR 的 `windows-runtime` 作业为准。
 
+## 上游归档和 Windows 插件开关
+
+北京时间 2026-12-12 11:42，独立从 [EasyTier 2.6.4 官方发布](https://github.com/EasyTier/EasyTier/releases/tag/v2.6.4)读取 `easytier-windows-x86_64-v2.6.4.zip` 的全部 32,657,720 字节。流式计算的 SHA-256 为 `27af91e270e554709b048bd32327fefd2dfce5062ae1e8701af7550c6f525f84`，与 GitHub 发行资产摘要和[源码固定值](../../../src/services/multiplayer/archive.ts)一致。未解压或运行引擎。
+
+[Windows Electron 验证](https://github.com/hns0307/KnitCraftLauncher/actions/runs/48925402769/job/150474576497)已确认标准版与校园版停用联机时可以离线启动本地 JVM 测试程序，复启后通道、工具箱和空房间状态恢复。精简版没有联机通道或入口。
+
 ## 待补的 Windows 双机记录
 
 1. 准备两台 Windows x64 设备、获准的同一局域网和相互兼容的测试游戏。两端记录标准版来源、提交、EXE SHA-256、Windows、Minecraft 和 Java 版本。导入[官方 EasyTier 2.6.4 Windows x64 ZIP](https://github.com/EasyTier/EasyTier/releases/tag/v2.6.4)，核对[固定 SHA-256](../../../src/services/multiplayer/archive.ts)。
