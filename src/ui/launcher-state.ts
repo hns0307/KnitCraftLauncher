@@ -148,9 +148,12 @@ export const useLauncher = create<LauncherState>((set, get) => ({
       const tasks = new Map(get().tasks.map(item => [item.taskId.toLowerCase(), item]));
       for (const item of view.tasks) if (item.revision >= (tasks.get(item.taskId.toLowerCase())?.revision ?? 0)) tasks.set(item.taskId.toLowerCase(), item);
       const previous = get().instanceId;
-      const keepSelection = !view.instancesComplete || instanceMap.has(previous ?? '');
-      const instanceId = preferredInstances.get(selected.rootId) ?? (keepSelection ? previous : undefined)
-        ?? instances.find(item => item.state === 'ready')?.instanceId ?? instances[0]?.instanceId;
+      const previousState = instanceMap.get(previous ?? '')?.state;
+      const ready = instances.find(item => item.state === 'ready')?.instanceId;
+      // Only automatic choices can move away from a failed first attempt. Names are not identities.
+      const retryReady = previousState === 'cancelled' || previousState === 'failed' ? ready : undefined;
+      const instanceId = preferredInstances.get(selected.rootId) ?? retryReady
+        ?? (!view.instancesComplete || previousState ? previous : undefined) ?? ready ?? instances[0]?.instanceId;
       set({ ...view, tasks: [...tasks.values()], instances, instanceId,
         error: get().error, gameListError: view.error ? 'unavailable' : undefined });
     };

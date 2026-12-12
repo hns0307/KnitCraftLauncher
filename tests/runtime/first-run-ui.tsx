@@ -97,8 +97,13 @@ export async function verifyFirstRun() {
     await click('.version-list button', MESSAGES.selectVersion);
     await until(() => button('.install-confirm button', MESSAGES.installConfirm), 'Minecraft version selection did not prepare installation');
 
-    instances = [instance];
+    const cancelled: InstanceSummary = { ...instance, instanceId: crypto.randomUUID(), state: 'cancelled' };
+    instances = [cancelled];
     await click('.top-nav button', MESSAGES.uiHome);
+    await click(guideButtons, MESSAGES.firstRunRetry);
+    await until(() => useLauncher.getState().instanceId === cancelled.instanceId, 'Missing cancelled first attempt');
+    if (button('.character-card button', MESSAGES.launchGame)) throw new Error('Cancelled instance offered launch');
+    instances = [cancelled, instance];
     await click(guideButtons, MESSAGES.firstRunRetry);
     await until(() => button('.launch-controls button', MESSAGES.launchGame), 'Ready instance did not offer launch');
     if (button(guideButtons, MESSAGES.uiInstallMinecraft)) throw new Error('Guide still offers first install with a ready instance');
@@ -107,6 +112,16 @@ export async function verifyFirstRun() {
     if (useLauncher.getState().instanceId !== instance.instanceId || useLauncher.getState().accountId !== accountId) {
       throw new Error('Reopening changed the selected instance or account');
     }
+
+    const choose = (id: string) => document.querySelector<HTMLButtonElement>('[data-instance-id="' + id + '"]')!.click();
+    choose(cancelled.instanceId);
+    await until(() => document.querySelector('.first-run-guide')?.textContent?.includes(MESSAGES.selectedInstanceUnavailable),
+      'An unavailable explicit selection did not request reselection');
+    if (button(guideButtons, MESSAGES.firstRunContinue) || button('.character-card button', MESSAGES.launchGame)) {
+      throw new Error('Guide or launch silently used another ready instance');
+    }
+    choose(instance.instanceId);
+    await until(() => button('.launch-controls button', MESSAGES.launchGame), 'Explicit reselection did not restore launch');
   } finally {
     react.unmount();
   }

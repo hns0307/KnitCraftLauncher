@@ -3,7 +3,7 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { useLauncher } from '../src/ui/launcher-state.js';
 import type { LauncherBridge } from '../src/shared/contracts/handshake.js';
-import type { TaskSnapshot } from '../src/shared/contracts/instances.js';
+import type { InstanceSummary, TaskSnapshot } from '../src/shared/contracts/instances.js';
 import { instanceFailure } from '../src/shared/contracts/instances.js';
 const id = (n: number): string => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
 const task = (n: number, revision = 1): TaskSnapshot => ({ taskId: id(n), kind: 'download', state: 'running', stage: 'downloading', revision, bytesDone: 0 });
@@ -78,6 +78,51 @@ test('only explicit instance choices are saved and a selection stays with its ga
   await complete(t, state().refreshGame());
   assert.equal(state().instanceId, chosen);
 });
+for (const terminal of ['cancelled', 'failed'] as const) {
+  for (const newestFirst of [true, false]) {
+    test('first ' + terminal + ' install yields to a ready retry, newest first = ' + newestFirst, async t => {
+      const bridge = fixture(t);
+      const state = useLauncher.getState;
+      const previous: InstanceSummary = { instanceId: id(21), displayName: 'First world', mcVersionId: '1.20.1',
+        state: terminal, isolation: 'on', revision: 3 };
+      const next: InstanceSummary = { ...previous, instanceId: id(22), state: 'installing', revision: 1 };
+      const items = [previous];
+      bridge.listInstances = async () => ({ contractVersion: 1, requestId: id(99), ok: true, data: { items } });
+      await complete(t, state().refreshGame());
+      assert.equal(state().instanceId, previous.instanceId);
+      if (newestFirst) items.unshift(next); else items.push(next);
+      await complete(t, state().refreshGame());
+      assert.equal(state().instanceId, previous.instanceId);
+      items[items.indexOf(next)] = { ...next, state: 'ready', revision: 2 };
+      await complete(t, state().refreshGame());
+      assert.equal(state().instanceId, next.instanceId);
+      assert.equal(state().instances.length, 2);
+      assert.equal(state().instances.find(item => item.instanceId === previous.instanceId)?.state, terminal);
+    });
+  }
+}
+
+test('explicitly selecting the automatic choice pins it even if a same-name retry is ready', async t => {
+  const bridge = fixture(t);
+  const state = useLauncher.getState;
+  state().setRoot(id(240));
+  const previous: InstanceSummary = { instanceId: id(241), displayName: 'Test', mcVersionId: '1.20.1',
+    state: 'installing', isolation: 'on', revision: 1 };
+  let items = [previous];
+  bridge.listInstances = async () => ({ contractVersion: 1, requestId: id(99), ok: true, data: { items } });
+  await complete(t, state().refreshGame());
+  state().selectInstance(previous.instanceId);
+  const next = { ...previous, instanceId: id(242), state: 'ready' as const };
+  items = [next, { ...previous, state: 'cancelled', revision: 2 }];
+  await complete(t, state().refreshGame());
+  assert.equal(state().instanceId, previous.instanceId);
+  items = [next];
+  await complete(t, state().refreshGame());
+  assert.equal(state().instanceId, previous.instanceId);
+  state().selectInstance(next.instanceId);
+  assert.equal(state().instanceId, next.instanceId);
+});
+
 test('the first instance page is usable while task history and supplementary identities are pending', async t => {
   const bridge = fixture(t);
   const list = bridge.listTasks;
