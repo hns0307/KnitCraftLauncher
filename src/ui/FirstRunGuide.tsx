@@ -18,6 +18,7 @@ const GAME_STEP_MESSAGES: Record<FirstRunStatus['game'], MessageKey> = {
   checking: 'instancesPartial',
   install: 'firstRunGameMissing',
   installing: 'stateInstalling',
+  select: 'selectedInstanceUnavailable',
   ready: 'firstRunGameReady',
 };
 

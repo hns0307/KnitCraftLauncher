@@ -5,7 +5,7 @@ import path from 'node:path';
 import { guardDatabase, guardDirectory, hasCode, MAX_RECORD_BYTES, ownsLease, readRegular, StorageError } from './files.js';
 import { UUID_PATTERN } from '../../shared/contracts/handshake.js';
 import { TaskTable } from './tasks.js';
-import type { StoredTask, TaskKind } from './tasks.js';
+import type { ListedTaskKind, StoredTask, TaskKind } from './tasks.js';
 import type { Execution } from '../../core/task/machine.js';
 import { isOwnerGuardFile } from './owner-guard.js';
 
@@ -231,6 +231,14 @@ export class RecordStore {
     return this.serial(async () => {
       if (!this.available) throw new StorageError('NEEDS_RECOVERY');
       return new TaskTable(this.db).get(ownerId, taskId);
+    });
+  }
+
+  /** Serializes one owner-scoped task page under the same lease as individual reads. */
+  listTasks(ownerId: string, kind: ListedTaskKind, afterTaskId?: string): Promise<StoredTask[]> {
+    return this.serial(async () => {
+      if (!this.available) throw new StorageError('NEEDS_RECOVERY');
+      return new TaskTable(this.db).list(ownerId, kind, afterTaskId);
     });
   }
 

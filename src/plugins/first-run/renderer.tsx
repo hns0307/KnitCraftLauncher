@@ -8,7 +8,7 @@ function Guide() {
   const state = useLauncher();
   const { has } = useWorkbench();
   return <FirstRunGuide settings={state.settings} rootId={state.rootId} accounts={state.accounts} accountId={state.accountId}
-    instances={state.instances} instancesComplete={state.instancesComplete}
+    instanceId={state.instanceId} instances={state.instances} instancesComplete={state.instancesComplete}
     enabled={has('settings.v1') && has('accounts.v1')} installEnabled={has('catalog.v1') && has('instances.v1')}
     error={state.error ?? state.rootError ?? state.profileError}
     onOpenSettings={() => { state.setPage('settings'); }}

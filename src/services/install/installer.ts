@@ -5,14 +5,16 @@ import type { ObjectRef } from '../objects/store.js';
 import { ResourceContractError } from '../../shared/contracts/resources.js';
 import type { ResourceRecord } from '../storage/resources.js';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import path from 'node:path';
 import { release } from 'node:os';
 import { resolveClientVersion } from '../../core/version/resolve.js';
 import { parseAssetIndex } from '../../core/install/assets.js';
 import { aliasAssetViews, assetIndexAlias, planVanillaInstall } from '../../core/install/plan.js';
-import { applyWorkerEvent, controlTask } from '../../core/task/machine.js';
+import { applyWorkerEvent, controlTask, createExecution } from '../../core/task/machine.js';
 import type { Execution, WorkerEvent } from '../../core/task/machine.js';
+import { TASK_PAGE_SIZE } from '../storage/tasks.js';
 import type { StoredTask } from '../storage/tasks.js';
 import type { InstanceRecord, InstanceSummary } from '../storage/instance-records.js';
 import { parseInstanceSummary } from '../storage/instance-records.js';
@@ -31,7 +33,8 @@ import { InstallArtifacts } from './artifacts.js';
 import type { InstallRuntime } from './artifacts.js';
 import { InstallerError } from './installer-error.js';
 export { InstallerError } from './installer-error.js';
-import { UUID_PATTERN } from '../../shared/contracts/handshake.js';
+import { installIdentity, reconcileInactiveInstall, reconcileInstallIndex } from './reservations.js';
+export { installIdentity } from './reservations.js';
 import { verifyLaunchInputs } from './launch-inputs.js';
 import type { JavaPackage } from '../java/runtime.js';
 import type { InstanceV2Summary } from '../../shared/contracts/instances-v2.js';
@@ -60,16 +63,10 @@ function canonicalLoaderInput(input: CreateLoaderInstanceInput): CreateInput {
   return { rootId: input.rootId.toLowerCase(), mcVersionId: input.mcVersionId, displayName: input.displayName,
     isolation: input.isolation, loader: { ...input.loader } };
 }
+interface InstallTaskView { task: StoredTask; stage: string; instance?: InstanceSummary }
 interface LiveInstall { task: StoredTask; stage: string; controller: AbortController; done: Promise<void>; changes: Promise<void>; progress?: InstallDownloadProgress; progressWrite?: Promise<void>; failure?: unknown }
 function isInstallerMetadata(value: PreparedInstallMetadata | PreparedLoaderMetadata | PreparedInstallerMetadata): value is PreparedInstallerMetadata {
   return 'loader' in value && (value.loader.kind === 'forge' || value.loader.kind === 'neoforge');
-}
-
-/** Stable, separate internal UUIDs bind one instance and its consumers to a durable task identity. */
-export function installIdentity(namespace: string, name: string): string {
-  if (!UUID_PATTERN.test(namespace)) throw new InstallerError('NEEDS_RECOVERY');
-  const hash = createHash('sha1').update(Buffer.from(namespace.replaceAll('-', ''), 'hex')).update(name).digest(); hash[6] = (hash[6]! & 15) | 80; hash[8] = (hash[8]! & 63) | 128;
-  const hex = hash.subarray(0, 16).toString('hex'); return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 /** Reconstructs the pinned plan from exact original documents, not transient renderer state. */
@@ -166,6 +163,7 @@ export class InstallerService {
   private index(summary: InstanceSummary): Promise<void> {
     const update = this.indexTail.then(async () => {
       const stored = await this.storage.readInstances(); const items = stored?.data.items ?? [];
+      if (isDeepStrictEqual(items.find(item => item.instanceId === summary.instanceId), summary)) return;
       const others = items.filter(item => item.instanceId !== summary.instanceId);
       await this.storage.writeInstances(stored?.revision ?? 0, { items: [...others, summary] });
     });
@@ -273,7 +271,8 @@ export class InstallerService {
         || summary.displayName !== input.displayName || input.isolation !== 'inherit' && summary.isolation !== input.isolation
         || input.loader === undefined !== (old.data.loader?.kind === 'vanilla')
         || input.loader !== undefined && (old.data.loader?.kind !== input.loader.kind || old.data.loader.version !== input.loader.version)) throw new InstallerError('NEEDS_RECOVERY');
-      await this.index(summary); return { taskId: task.taskId };
+      await this.index(await reconcileInactiveInstall(this.storage, old.data, task));
+      return { taskId: task.taskId };
     }
     const index = await this.storage.readInstances();
     if (index?.data.items.some(item => item.rootId === input.rootId && !['failed', 'cancelled'].includes(item.state) && item.displayName.toLowerCase() === input.displayName.toLowerCase())) {
@@ -284,8 +283,16 @@ export class InstallerService {
       }
       throw new InstallerError('NAME_CONFLICT');
     }
+    if (!isDeepStrictEqual(task.execution, createExecution())) throw new InstallerError('NEEDS_RECOVERY');
     const record: InstanceRecord = { formatVersion: 2, loader: input.loader ?? { kind: 'vanilla' }, summary: { ...seed, instanceId, taskId: task.taskId }, phase: 'reserved' };
-    await this.storage.writeInstance(instanceId, 0, record); await this.index(record.summary);
+    await this.storage.writeInstance(instanceId, 0, record);
+    try { await this.index(record.summary); }
+    catch (error) {
+      // The writer may have committed the index before the reply was lost. No
+      // executor has been registered yet, and the admission queue excludes retries.
+      await this.index(await reconcileInactiveInstall(this.storage, record, task));
+      throw error;
+    }
     const live: LiveInstall = { task, stage: 'metadata', controller: new AbortController(), done: Promise.resolve(), changes: Promise.resolve() };
     this.live.set(task.taskId, live);
     live.done = this.perform(record, live, runtime, pack).finally(() => { this.live.delete(task.taskId); });
@@ -303,16 +310,13 @@ export class InstallerService {
     return this.change(live, current => applyWorkerEvent(current, { ...event, attempt: current.attempt, sequence: current.lastSequence + 1 } as WorkerEvent).execution);
   }
   /** Reconciles summary mirrors conservatively after repository recovery; it never steals a stale store owner. */
-  async initialize(): Promise<void> {
-    const stored = await this.storage.readInstances();
-    for (const summary of stored?.data.items ?? []) {
-      const record = (await this.storage.readInstance(summary.instanceId))?.data;
-      if (!record || record.summary.rootId !== summary.rootId || record.summary.taskId !== summary.taskId) throw new InstallerError('NEEDS_RECOVERY');
-      const task = await this.storage.get(summary.rootId, summary.taskId);
-      if (record.phase === 'ready' && task?.execution.state === 'completed') await this.index(record.summary);
-      else if (record.summary.state === 'installing' || task?.execution.state === 'needsRecovery') await this.save(record, 'needsRecovery');
-      else await this.index(record.summary);
-    }
+  initialize(): Promise<void> {
+    const operation = this.admissionTail.then(async () => {
+      if (this.closed || this.live.size) throw new InstallerError('INSTALL_FAILED');
+      await reconcileInstallIndex(this.storage);
+    });
+    this.admissionTail = operation.catch(() => {});
+    return operation;
   }
   /** Lists persisted summaries; unfinished installs never become ready merely because download bytes exist. */
   async list(rootId: string): Promise<InstanceSummary[]> { return (await this.storage.readInstances())?.data.items.filter(item => item.rootId === rootId) ?? []; }
@@ -327,12 +331,34 @@ export class InstallerService {
     }
     return result;
   }
+  private taskView(rootId: string, taskId: string, stored: StoredTask | undefined, instance?: InstanceSummary): InstallTaskView {
+    const live = this.live.get(taskId);
+    const task = live?.task ?? stored;
+    if (!task || task.taskId !== taskId || task.ownerId !== rootId || task.kind !== 'install') throw new InstallerError('INSTANCE_NOT_FOUND');
+    return { task, stage: live?.stage ?? (task.execution.state === 'completed' ? 'completed' : instance?.state ?? task.execution.state), ...(instance ? { instance } : {}) };
+  }
+
+  /** Joins only indexed installations, preserving index order and the current phase of live tasks. */
+  async listTasks(rootId: string): Promise<InstallTaskView[]> {
+    const instances = new Map<string, InstanceSummary>();
+    for (const item of await this.list(rootId)) if (!instances.has(item.taskId)) instances.set(item.taskId, item);
+    const tasks = new Map<string, StoredTask>();
+    let after: string | undefined;
+    while (tasks.size < instances.size) {
+      const page = await this.storage.listTasks(rootId, 'install', after);
+      for (const task of page) if (instances.has(task.taskId)) tasks.set(task.taskId, task);
+      if (page.length < TASK_PAGE_SIZE) break;
+      after = page.at(-1)!.taskId;
+    }
+    return [...instances].map(([id, item]) => this.taskView(rootId, id, tasks.get(id), item));
+  }
+
   /** Returns the current task plus a redacted phase; this API contains no paths or raw upstream documents. */
-  async task(rootId: string, taskId: string): Promise<{ task: StoredTask; stage: string; instance?: InstanceSummary }> {
+  async task(rootId: string, taskId: string): Promise<InstallTaskView> {
     const task = this.live.get(taskId)?.task ?? await this.storage.get(rootId, taskId);
     if (!task || task.ownerId !== rootId || task.kind !== 'install') throw new InstallerError('INSTANCE_NOT_FOUND');
     const instance = (await this.list(rootId)).find(item => item.taskId === taskId);
-    return { task, stage: this.live.get(taskId)?.stage ?? (task.execution.state === 'completed' ? 'completed' : instance?.state ?? task.execution.state), ...(instance ? { instance } : {}) };
+    return this.taskView(rootId, taskId, task, instance);
   }
   /** Cancellation is durably requested before aborting owned consumers; commit cannot be undone. */
   async cancel(rootId: string, taskId: string): Promise<void> {
@@ -343,6 +369,9 @@ export class InstallerService {
     }
     if (live.task.ownerId !== rootId) throw new InstallerError('INVALID_TASK_STATE');
     await this.change(live, current => {
+      // Failure owns cleanup once its transition wins the queue. The live entry
+      // survives until the instance, index and any attached pack have settled.
+      if (current.state === 'failing' || current.state === 'failed') throw new InstallerError('INVALID_TASK_STATE');
       const transition = controlTask(current, 'cancel');
       if (transition.rejected) throw new InstallerError(transition.rejected === 'CANCEL_TOO_LATE' ? 'CANCEL_TOO_LATE' : 'INVALID_TASK_STATE');
       return transition.execution;
@@ -453,8 +482,15 @@ export class InstallerService {
               metadataSha1: prepared.metadataSha1ByVersion[version.jarVersionId], document: JSON.parse(prepared.versionDocuments[version.jarVersionId]!) as unknown }
           });
         }
-        if (pack) { await pack.publish(directories.layout.gameDirectory, live.controller.signal); check(); }
-        await this.event(live, { kind: 'verified' }); live.stage = 'committing';
+        if (pack) { check(); await pack.publish(directories.layout.gameDirectory, live.controller.signal); check(); }
+        await this.event(live, { kind: 'verified' });
+        // Cancellation and verification share the change queue. A late verified event is
+        // deliberately ignored by the task machine and grants no permission to publish.
+        check();
+        if (live.task.execution.state !== 'committing') {
+          throw new InstallerError(live.task.execution.state === 'cancelling' ? 'CANCELLED' : 'NEEDS_RECOVERY');
+        }
+        live.stage = 'committing';
         const ready: InstanceRecord = { ...record, phase: 'ready', summary: { ...record.summary, state: 'ready', revision: record.summary.revision + 1 } };
         await writeDerivedJson(directories.layout.instanceJson, { schemaVersion: 1, revision: ready.summary.revision, data: ready });
         record = await this.save(record, 'ready'); await this.event(live, { kind: 'committed' }); live.stage = 'completed';
@@ -468,15 +504,19 @@ export class InstallerService {
         && diagnosticCodes.includes(error.code) ? error.code : 'INSTALL_FAILED';
       console.warn(JSON.stringify({ level: 'warn', event: 'instance-install-failed', stage: live.stage, code: diagnostic }));
       await live.progressWrite?.catch(() => {}); await live.changes;
-      const cancelled = !live.failure && hasCode(error, 'CANCELLED');
+      let cancelled = false;
       try {
         if (hasCode(error, 'NEEDS_RECOVERY') || live.failure) {
           record = await this.save(record, 'needsRecovery'); await this.change(live, current => controlTask(current, 'interrupted').execution);
         } else if (live.task.execution.state === 'committing') {
           record = await this.save(record, 'needsRecovery'); await this.event(live, { kind: 'failed' });
         } else {
-          if (cancelled) await this.change(live, current => controlTask(current, 'cancel').execution);
-          else await this.event(live, { kind: 'failed' });
+          // Decide from the queued revision, including any cancellation already in flight.
+          await this.change(live, current => {
+            cancelled = hasCode(error, 'CANCELLED') || current.state === 'cancelling';
+            return cancelled ? controlTask(current, 'cancel').execution
+              : applyWorkerEvent(current, { kind: 'failed', attempt: current.attempt, sequence: current.lastSequence + 1 }).execution;
+          });
           record = await this.save(record, cancelled ? 'cancelled' : 'failed'); await this.event(live, { kind: 'cleaned' });
         }
       } catch {

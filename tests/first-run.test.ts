@@ -8,7 +8,7 @@ const installed: InstanceSummary = { instanceId: 'instance-existing', displayNam
   state: 'ready', revision: 1, isolation: 'inherit' };
 const fixture = (): FirstRunInput => ({ settings: { revision: 7, rootId: 'root-existing', javaId: 'java-existing', memoryMiB: 4096, isolationDefault: false, theme: 'system' },
   rootId: 'root-existing', accountId: 'account-existing', accounts: [{ accountId: 'account-existing', kind: 'offline', displayName: 'Existing', gameName: 'Existing', ready: true }],
-  instances: [installed], instancesComplete: true });
+  instanceId: installed.instanceId, instances: [installed], instancesComplete: true });
 
 test('unread settings do not classify a returning player as configured or new', () => {
   const input = fixture(); input.settings = undefined;
@@ -51,4 +51,21 @@ test('unfinished installations do not complete preparation', () => {
     assert.equal(status.game, state === 'installing' ? 'installing' : 'install');
     assert.equal(status.canContinue, false);
   }
+});
+
+test('an explicit missing or unavailable choice requires reselection even with another ready install', () => {
+  const input = fixture();
+  input.instanceId = 'previous-attempt';
+  input.instancesComplete = false;
+  assert.equal(firstRunStatus(input).game, 'checking');
+  input.instancesComplete = true;
+  assert.equal(firstRunStatus(input).game, 'select');
+  for (const state of ['failed', 'cancelled', 'needsRecovery'] as const) {
+    input.instances = [installed, { ...installed, instanceId: input.instanceId, state }];
+    const status = firstRunStatus(input);
+    assert.equal(status.game, 'select');
+    assert.equal(status.canContinue, false);
+  }
+  input.instanceId = installed.instanceId;
+  assert.equal(firstRunStatus(input).canContinue, true);
 });

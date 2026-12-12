@@ -72,9 +72,10 @@ export function InstallTask({ initial, onSettled }: { initial: TaskSnapshot; onS
   async function cancel(): Promise<void> {
     if (!window.oucl || cancelling) return; setCancelling(true); setError(undefined);
     try { const result = await window.oucl.controlTask(snapshot.taskId, 'cancel');
-      if (!result.ok) { setError(result.error.messageKey); setCancelling(false); }
+      if (!result.ok) { setError(result.error.code === 'CANCEL_TOO_LATE' ? 'taskCancelTooLate' : result.error.messageKey); setCancelling(false); }
     } catch { setError('unavailable'); setCancelling(false); }
   }
+  const message = snapshot.kind === 'install' && snapshot.state === 'needsRecovery' ? 'installRecoveryAdvice' : error ?? snapshot.error?.messageKey;
   return <article className="install-task" data-task-id={snapshot.taskId} data-task-state={snapshot.state}>
     <div className="task-heading"><strong>{MESSAGES[taskLabel(snapshot)]}</strong>
       {canRequestTaskCancellation(snapshot, observation.connection) && <button disabled={cancelling} onClick={() => { void cancel(); }}>{MESSAGES[snapshot.kind === 'install' ? 'cancelTask' : 'taskCancelGeneric']}</button>}
@@ -88,7 +89,7 @@ export function InstallTask({ initial, onSettled }: { initial: TaskSnapshot; onS
       {observation.code === 'ROOT_UNAVAILABLE' && <> · {MESSAGES.rootUnavailable}</>}
     </p>
     {(observation.connection === 'unavailable' || observation.connection === 'unconfirmed') && <button onClick={() => { reconnect.current?.(); }}>{MESSAGES.taskObservationReconnect}</button>}
-    {(error || snapshot.error) && <p role="alert" className="form-error">{MESSAGES[error ?? snapshot.error!.messageKey]} {snapshot.error?.memoryLimit && memoryLimitDetail(snapshot.error.memoryLimit.requestedMiB, snapshot.error.memoryLimit.maximumMiB)}</p>}
+    {message && <p role="alert" className="form-error">{MESSAGES[message]} {snapshot.error?.memoryLimit && memoryLimitDetail(snapshot.error.memoryLimit.requestedMiB, snapshot.error.memoryLimit.maximumMiB)}</p>}
   </article>;
 }
 

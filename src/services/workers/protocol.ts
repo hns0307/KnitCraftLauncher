@@ -2,8 +2,8 @@ import { UUID_PATTERN } from '../../shared/contracts/handshake.js';
 import type { Execution } from '../../core/task/machine.js';
 import type { ModTargets } from './mod-targets.js';
 import type { ModTargetKind } from '../../shared/contracts/task-targets.js';
-import type { StoredTask, TaskKind, ModConfirmation } from '../storage/tasks.js';
-import { parseExecution, TASK_KINDS } from '../storage/tasks.js';
+import type { ListedTaskKind, StoredTask, TaskKind, ModConfirmation } from '../storage/tasks.js';
+import { parseExecution, TASK_KINDS, TASK_PAGE_SIZE } from '../storage/tasks.js';
 import { parseModJobs, parseStoredModReport } from '../storage/mod-jobs.js';
 import type { ModJobs, StoredModReport } from '../storage/mod-jobs.js';
 import { modPlanRecordId, parseStoredModPlan } from '../storage/mod-plans.js';
@@ -54,6 +54,7 @@ export type StorageCommand = { kind: 'accept'; ownerId: string; requestId: strin
   | { kind: 'distribution-task:claim'; expectedRootId: string; proposalId: string; payloadDigest: string; taskId: string }
   | { kind: 'find-accepted'; ownerId: string; requestId: string; taskKind: TaskKind; payloadDigest: string }
   | { kind: 'get'; ownerId: string; taskId: string }
+  | { kind: 'tasks:read-page'; ownerId: string; taskKind: ListedTaskKind; afterTaskId?: string }
   | { kind: 'update'; ownerId: string; taskId: string; expectedRevision: number; execution: Execution }
   | { kind: 'object:lookup'; sourceKey: string }
   | { kind: 'object:remember'; sourceKey: string; object: IndexedObject }
@@ -100,7 +101,7 @@ export interface HashResult { size: number; sha1: string; sha256: string }
 export interface HashJobRequest { version: 1; kind: 'hash-job'; jobId: string; file: string; maximumBytes: number }
 export type WorkerReply = { version: 1; kind: 'ready'; features?: Array<'mod-targets.read.v1'> }
   | { version: 1; kind: 'startup-failed'; code: WorkerCode }
-  | { version: 1; kind: 'response'; id: string; ok: true; task?: StoredTask; object?: IndexedObject; installation?: RecordEnvelope<Installation>; catalog?: RecordEnvelope<CatalogCache>; transfer?: TransferRecord; instances?: RecordEnvelope<InstanceIndex>; instance?: RecordEnvelope<InstanceRecord>; profiles?: RecordEnvelope<LaunchProfiles>; sessions?: RecordEnvelope<GameSessions>; desktop?: RecordEnvelope<DesktopState>; settings?: RecordEnvelope<LaunchSettings>; resources?: RecordEnvelope<ResourceLibrary>; modJobs?: RecordEnvelope<ModJobs>; modReport?: RecordEnvelope<StoredModReport>; modPlan?: RecordEnvelope<StoredModPlan>; modTransaction?: RecordEnvelope<ModTransaction>; modConfirmations?: ModConfirmation[]; distributionProjections?: import('../storage/tasks.js').DistributionTaskProjection[]; modResult?: RecordEnvelope<ModInstallResult>; modTargets?: ModTargets }
+  | { version: 1; kind: 'response'; id: string; ok: true; task?: StoredTask; tasks?: StoredTask[]; object?: IndexedObject; installation?: RecordEnvelope<Installation>; catalog?: RecordEnvelope<CatalogCache>; transfer?: TransferRecord; instances?: RecordEnvelope<InstanceIndex>; instance?: RecordEnvelope<InstanceRecord>; profiles?: RecordEnvelope<LaunchProfiles>; sessions?: RecordEnvelope<GameSessions>; desktop?: RecordEnvelope<DesktopState>; settings?: RecordEnvelope<LaunchSettings>; resources?: RecordEnvelope<ResourceLibrary>; modJobs?: RecordEnvelope<ModJobs>; modReport?: RecordEnvelope<StoredModReport>; modPlan?: RecordEnvelope<StoredModPlan>; modTransaction?: RecordEnvelope<ModTransaction>; modConfirmations?: ModConfirmation[]; distributionProjections?: import('../storage/tasks.js').DistributionTaskProjection[]; modResult?: RecordEnvelope<ModInstallResult>; modTargets?: ModTargets }
   | { version: 1; kind: 'response'; id: string; ok: false; code: WorkerCode }
   | { version: 1; kind: 'hash-progress'; bytesDone: number; bytesTotal: number }
   | { version: 1; kind: 'hash-result'; result: HashResult }
@@ -197,6 +198,10 @@ export function parseStorageRequest(value: unknown): StorageRequest {
       && (command.kind !== 'accept' || command.taskKind !== 'mod-install' && command.taskKind !== 'distribution-install')
       && typeof command.payloadDigest === 'string' && /^[a-f0-9]{64}$/.test(command.payloadDigest));
     else if (command.kind === 'get') requireMessage(exact(command, ['kind', 'ownerId', 'taskId']) && uuid(command.taskId));
+    else if (command.kind === 'tasks:read-page') requireMessage(
+      exact(command, ['kind', 'ownerId', 'taskKind', ...(command.afterTaskId === undefined ? [] : ['afterTaskId'])])
+      && (command.taskKind === 'install' || command.taskKind === 'download')
+      && (command.afterTaskId === undefined || uuid(command.afterTaskId)));
     else if (command.kind === 'update') {
       requireMessage(exact(command, ['kind', 'ownerId', 'taskId', 'expectedRevision', 'execution']) && uuid(command.taskId) && integer(command.expectedRevision));
       parseExecution(command.execution);
@@ -237,6 +242,16 @@ function parseTask(value: unknown): StoredTask {
   return { taskId: value.taskId, ownerId: value.ownerId, kind: value.kind as TaskKind, execution: parseExecution(value.execution) };
 }
 
+function parseTaskPage(value: unknown): StoredTask[] {
+  requireMessage(Array.isArray(value) && value.length <= TASK_PAGE_SIZE);
+  const tasks = Array.from(value, parseTask);
+  for (const [index, task] of tasks.entries()) {
+    requireMessage((task.kind === 'install' || task.kind === 'download') && task.kind === tasks[0]!.kind
+      && task.ownerId === tasks[0]!.ownerId && (index === 0 || task.taskId > tasks[index - 1]!.taskId));
+  }
+  return tasks;
+}
+
 function parseModTargets(value: unknown): ModTargets {
   requireMessage(object(value) && exact(value, ['rootId', 'rootRevision', 'items']) && uuid(value.rootId)
     && integer(value.rootRevision) && value.rootRevision > 0 && Array.isArray(value.items) && value.items.length <= 2000
@@ -275,8 +290,8 @@ export function parseReply(value: unknown): WorkerReply {
   if (value.kind === 'response') {
     requireMessage(uuid(value.id));
     if (value.ok === true) {
-      requireMessage([value.desktop, value.task, value.object, value.installation, value.catalog, value.transfer, value.instances, value.instance, value.profiles, value.sessions, value.settings, value.resources, value.modJobs, value.modReport, value.modPlan, value.modTransaction, value.modConfirmations, value.distributionProjections, value.modResult, value.modTargets].filter(item => item !== undefined).length <= 1
-        && exact(value, ['version', 'kind', 'id', 'ok', ...(value.desktop === undefined ? [] : ['desktop']), ...(value.task === undefined ? [] : ['task']), ...(value.object === undefined ? [] : ['object']), ...(value.installation === undefined ? [] : ['installation']), ...(value.catalog === undefined ? [] : ['catalog']), ...(value.transfer === undefined ? [] : ['transfer']), ...(value.instances === undefined ? [] : ['instances']), ...(value.instance === undefined ? [] : ['instance']), ...(value.profiles === undefined ? [] : ['profiles']), ...(value.sessions === undefined ? [] : ['sessions']), ...(value.settings === undefined ? [] : ['settings']), ...(value.resources === undefined ? [] : ['resources']), ...(value.modJobs === undefined ? [] : ['modJobs']), ...(value.modReport === undefined ? [] : ['modReport']), ...(value.modPlan === undefined ? [] : ['modPlan']), ...(value.modTransaction === undefined ? [] : ['modTransaction']), ...(value.distributionProjections === undefined ? [] : ['distributionProjections']), ...(value.modConfirmations === undefined ? [] : ['modConfirmations']), ...(value.modResult === undefined ? [] : ['modResult']), ...(value.modTargets === undefined ? [] : ['modTargets'])]));
+      requireMessage([value.desktop, value.task, value.tasks, value.object, value.installation, value.catalog, value.transfer, value.instances, value.instance, value.profiles, value.sessions, value.settings, value.resources, value.modJobs, value.modReport, value.modPlan, value.modTransaction, value.modConfirmations, value.distributionProjections, value.modResult, value.modTargets].filter(item => item !== undefined).length <= 1
+        && exact(value, ['version', 'kind', 'id', 'ok', ...(value.desktop === undefined ? [] : ['desktop']), ...(value.task === undefined ? [] : ['task']), ...(value.tasks === undefined ? [] : ['tasks']), ...(value.object === undefined ? [] : ['object']), ...(value.installation === undefined ? [] : ['installation']), ...(value.catalog === undefined ? [] : ['catalog']), ...(value.transfer === undefined ? [] : ['transfer']), ...(value.instances === undefined ? [] : ['instances']), ...(value.instance === undefined ? [] : ['instance']), ...(value.profiles === undefined ? [] : ['profiles']), ...(value.sessions === undefined ? [] : ['sessions']), ...(value.settings === undefined ? [] : ['settings']), ...(value.resources === undefined ? [] : ['resources']), ...(value.modJobs === undefined ? [] : ['modJobs']), ...(value.modReport === undefined ? [] : ['modReport']), ...(value.modPlan === undefined ? [] : ['modPlan']), ...(value.modTransaction === undefined ? [] : ['modTransaction']), ...(value.distributionProjections === undefined ? [] : ['distributionProjections']), ...(value.modConfirmations === undefined ? [] : ['modConfirmations']), ...(value.modResult === undefined ? [] : ['modResult']), ...(value.modTargets === undefined ? [] : ['modTargets'])]));
       let modTransaction: RecordEnvelope<ModTransaction> | undefined;
       let modResult: RecordEnvelope<ModInstallResult> | undefined;
       if (value.modResult !== undefined) {
@@ -358,6 +373,7 @@ export function parseReply(value: unknown): WorkerReply {
         instance = { schemaVersion: 1, revision: value.instance.revision, data };
       }
       return { version: 1, kind: 'response', id: value.id, ok: true, ...(value.task === undefined ? {} : { task: parseTask(value.task) }),
+        ...(value.tasks === undefined ? {} : { tasks: parseTaskPage(value.tasks) }),
         ...(value.object === undefined ? {} : { object: parseIndexed(value.object) }), ...(installation === undefined ? {} : { installation }), ...(catalog === undefined ? {} : { catalog }),
         ...(value.transfer === undefined ? {} : { transfer: parseTransferRecord(value.transfer) }), ...(instances === undefined ? {} : { instances }), ...(instance === undefined ? {} : { instance }), ...(profiles === undefined ? {} : { profiles }), ...(sessions === undefined ? {} : { sessions }), ...(settings === undefined ? {} : { settings }), ...(desktop === undefined ? {} : { desktop }), ...(resources === undefined ? {} : { resources }), ...(modJobs === undefined ? {} : { modJobs }), ...(modReport === undefined ? {} : { modReport }), ...(modPlan === undefined ? {} : { modPlan }), ...(modTransaction === undefined ? {} : { modTransaction }), ...(value.distributionProjections === undefined ? {} : { distributionProjections: parseDistributionProjections(value.distributionProjections) }), ...(value.modConfirmations === undefined ? {} : { modConfirmations: parseModConfirmations(value.modConfirmations) }), ...(modResult === undefined ? {} : { modResult }), ...(value.modTargets === undefined ? {} : { modTargets: parseModTargets(value.modTargets) }) };
     }

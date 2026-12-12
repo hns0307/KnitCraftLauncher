@@ -11,7 +11,7 @@ import { createExecution } from '../src/core/task/machine.js';
 
 const id = (n: number): string => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
 const root = id(1); const request = id(2);
-type Service = Pick<InstallerService, 'create' | 'list' | 'task' | 'cancel'>;
+type Service = Pick<InstallerService, 'create' | 'list' | 'listTasks' | 'task' | 'cancel'>;
 type View = Awaited<ReturnType<Service['task']>>;
 function fixture(count = 1): { service: Service; views: Map<string, View>; summaries: InstanceSummary[]; calls: { creates: number; cancels: number; task: number }; adapter: InstallerAdapter } {
   const views = new Map<string, View>(); const summaries: InstanceSummary[] = [];
@@ -23,6 +23,7 @@ function fixture(count = 1): { service: Service; views: Map<string, View>; summa
   const service: Service = {
     async create(requestId, input) { assert.equal(requestId, request); assert.equal(input.rootId, root); calls.creates++; return { taskId: id(10) }; },
     async list(rootId) { assert.equal(rootId, root); return [...summaries]; },
+    async listTasks(rootId) { assert.equal(rootId, root); return summaries.map(item => views.get(item.taskId)!); },
     async task(rootId, taskId) { assert.equal(rootId, root); calls.task++; const view = views.get(taskId); if (!view) throw new InstallerError('INSTANCE_NOT_FOUND'); return view; },
     async cancel(rootId, taskId) { assert.equal(rootId, root); calls.cancels++; const view = views.get(taskId)!; view.task.execution = { ...view.task.execution, state: 'cancelling', revision: view.task.execution.revision + 1 }; },
   };
@@ -70,8 +71,15 @@ test('installer task lists enforce owner/kind and completed results contain only
     const view = f.views.get(id(10))!; view.task.execution = { ...view.task.execution, state: 'completed', revision: 3 }; view.stage = 'unrecognized-private-stage';
     const result = await dispatch('tasks:get', { taskId: id(10) }, request); assert.equal(result.snapshot.stage, 'completed'); assert.deepEqual(result.result, { instanceId: id(100) });
     const filtered = await dispatch('tasks:list', { limit: 10, state: 'completed' }, request); assert.equal(filtered.items.length, 1);
-    view.task.ownerId = id(99); await assert.rejects(dispatch('tasks:get', { taskId: id(10) }, request), { code: 'TASK_NOT_OWNED' });
+    view.task.ownerId = id(99);
+    await assert.rejects(dispatch('tasks:list', { limit: 10 }, request), { code: 'TASK_NOT_OWNED' });
+    await assert.rejects(dispatch('tasks:get', { taskId: id(10) }, request), { code: 'TASK_NOT_OWNED' });
     view.task.ownerId = root; view.task.kind = 'launch'; await assert.rejects(dispatch('tasks:get', { taskId: id(10) }, request), { code: 'TASK_NOT_FOUND' });
+    await assert.rejects(dispatch('tasks:list', { limit: 10 }, request), { code: 'TASK_NOT_FOUND' });
+    view.task.kind = 'install'; view.task.taskId = id(999);
+    await assert.rejects(dispatch('tasks:list', { limit: 10 }, request), { code: 'TASK_NOT_FOUND' });
+    view.task.taskId = id(10); view.instance!.rootId = id(99);
+    await assert.rejects(dispatch('tasks:list', { limit: 10 }, request), { code: 'TASK_NOT_OWNED' });
     await assert.rejects(dispatch('tasks:get', { taskId: id(999) }, request), { code: 'TASK_NOT_FOUND' });
   } finally { f.adapter.close(); }
 });

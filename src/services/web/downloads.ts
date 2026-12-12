@@ -189,10 +189,11 @@ export class WebDownloads {
 
   installPack(id: string, name: string, trusted: () => boolean): Promise<void> {
     return this.withReady(id, async record => {
-      if (!record.proof || record.data.packTaskId) throw new WebError('UNSUPPORTED_IMPORT');
+      if (!record.proof) throw new WebError('UNSUPPORTED_IMPORT');
+      const previous = record.data.packTaskId;
       const { taskId } = await this.imports.installPack({ proof: record.proof, file: record.path, filename: record.data.filename }, name,
-        () => trusted() && !this.closed);
-      if (!webId(taskId)) throw new WebError('UNAVAILABLE');
+        () => trusted() && !this.closed, previous ?? undefined);
+      if (!webId(taskId) || taskId === previous) throw new WebError('UNAVAILABLE');
       record.data.packTaskId = taskId;
       record.data.note = 'packQueued';
     });

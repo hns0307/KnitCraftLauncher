@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, realpath, writeFile, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { crc32 } from 'node:zlib';
 import { StorageClient } from '../src/services/workers/storage-client.js';
@@ -115,7 +115,9 @@ async function fixture(t: TestContext, loaderKind: MetadataLoaderKind = 'fabric'
     close };
 }
 async function finished(service: InstallerService, taskId: string) {
-  const deadline = Date.now() + 15000;
+  // Full Windows coverage jobs run multiple filesystem-heavy suites concurrently.
+  // This watchdog only bounds fixture teardown. IPC deadlines are tested separately.
+  const deadline = Date.now() + 45000;
   while (Date.now() < deadline) {
     const result = await service.task(rootId, taskId);
     if (['completed', 'failed', 'cancelled', 'needsRecovery'].includes(result.task.execution.state)) return result;
@@ -264,6 +266,63 @@ test('cancelled install stays unready, joins transfers and a new retry can reuse
     assert.equal((await finished(f.service, retry.taskId)).task.execution.state, 'completed');
   } finally { await f.close(); }
 });
+
+for (const order of ['cancel-first', 'commit-first'] as const) {
+  test(`vanilla final JSON write and cancellation are ordered: ${order}`, windowsInstallation, async t => {
+    const f = await fixture(t, 'fabric', '1.20.1');
+    const adapter = new InstallerAdapter(f.service, f.storage);
+    const dispatch = adapter.dispatcher(1, () => {});
+    const vanilla = { ...input, mcVersionId: '1.20.1' };
+    try {
+      const sample = await open(path.join(f.root, 'sample'), 'wx');
+      const prototype = Object.getPrototypeOf(sample) as Pick<FileHandle, 'writeFile'>;
+      const write = prototype.writeFile; await sample.close();
+      let observed = false;
+      // Hold the real version JSON write (verifying) or instance JSON write (committing)
+      // until the IPC control operation finishes. No timer or simulated task transitions.
+      t.mock.method(prototype, 'writeFile', async function (this: FileHandle, ...args: Parameters<FileHandle['writeFile']>) {
+        await write.apply(this, args);
+        const body = args[0];
+        if (observed || typeof body !== 'string' || !(order === 'cancel-first'
+          ? body.includes('"mainClass":"net.minecraft.client.main.Main"') && body.startsWith('{"id":')
+          : body.includes('"phase":"ready"'))) return;
+        const { taskId } = (await f.service.list(rootId))[0]!;
+        const { snapshot } = await dispatch('tasks:get', { taskId }, request(301));
+        assert.equal(snapshot.state, order === 'cancel-first' ? 'verifying' : 'committing');
+        const cancellation = dispatch('tasks:control', { taskId, action: 'cancel' }, request(302));
+        if (order === 'cancel-first') assert.deepEqual(await cancellation, { taskId, accepted: true, state: 'cancelling' });
+        else await assert.rejects(cancellation, { code: 'CANCEL_TOO_LATE' });
+        observed = true;
+      });
+      const { taskId } = await f.service.create(request(300), vanilla);
+      const result = await finished(f.service, taskId);
+      assert.ok(observed);
+      const state = order === 'cancel-first' ? 'cancelled' : 'ready';
+      const taskState = order === 'cancel-first' ? 'cancelled' : 'completed';
+      assert.equal(result.task.execution.state, taskState);
+      assert.equal(result.instance?.state, state); assert.ok(result.instance);
+      const { instanceId } = result.instance;
+      assert.equal((await f.storage.readInstance(instanceId))?.data.phase, state);
+      const manifest = path.join(f.dataDirectory, 'roots', rootId, '.minecraft', 'versions', instanceId, 'oucl.instance.json');
+      if (order === 'cancel-first') await assert.rejects(readFile(manifest), { code: 'ENOENT' });
+      else assert.ok(await readFile(manifest));
+      await f.service.close(); await f.storage.close();
+      const reopened = await StorageClient.open(entry, f.metadataDirectory);
+      const restarted = f.createService(reopened);
+      try {
+        await restarted.initialize();
+        const saved = await restarted.task(rootId, taskId);
+        assert.equal(saved.task.execution.state, taskState); assert.equal(saved.instance?.state, state);
+        assert.equal((await reopened.readInstance(instanceId))?.data.phase, state);
+        if (order === 'cancel-first') {
+          const retry = await restarted.create(request(303), vanilla);
+          assert.notEqual(retry.taskId, taskId);
+          assert.equal((await finished(restarted, retry.taskId)).task.execution.state, 'completed');
+        }
+      } finally { await restarted.close(); await reopened.close(); }
+    } finally { adapter.close(); await f.close(); }
+  });
+}
 
 test('unknown existing shared entries are preserved and leave a recovery state rather than ready', windowsInstallation, async t => {
   const f = await fixture(t);
@@ -464,4 +523,55 @@ test('prepared launch final verification succeeds with every materialization and
     }
     assert.equal(writes, 0);
   } finally { await hashes.close(); await f.close(); }
+});
+
+test('an interrupted website pack keeps its cancelled task and retries in a new isolated instance offline', { ...windowsInstallation, timeout: 90000 }, async t => {
+  const { WebImports } = await import('../src/services/web/imports.js');
+  const { webPackImports } = await import('../src/services/web/pack-imports.js');
+  const { inspectWebFile } = await import('../src/services/web/classify.js');
+  const { modZip } = await import('./fixtures/mod-zip.js');
+  const f = await fixture(t, 'fabric', '1.20.1', '0.16.14');
+  const filename = 'website.mrpack';
+  const file = path.join(f.root, filename);
+  const archive = modZip([['modrinth.index.json', JSON.stringify({ formatVersion: 1, game: 'minecraft',
+    name: 'Website', versionId: '1.0', files: [], dependencies: { minecraft: '1.20.1', 'fabric-loader': '0.16.14' } })],
+  ['overrides/config/client.properties', 'colour=green']]);
+  await writeFile(file, archive);
+  const source = { file, filename, proof: await inspectWebFile(file, filename) };
+  const web = new WebImports(webPackImports(f.storage, f.service, fetch, () => true));
+  f.delay();
+  const first = await web.installPack(source, 'Website', () => true);
+  await f.waitForFetch();
+  await assert.rejects(web.installPack(source, 'Website', () => true, first.taskId), { code: 'REQUEST_CONFLICT' });
+  await f.service.cancel(rootId, first.taskId);
+  const previous = await finished(f.service, first.taskId);
+  assert.equal(previous.task.execution.state, 'cancelled');
+  assert.equal(previous.instance?.state, 'cancelled');
+  assert.ok(previous.instance);
+  await assert.rejects(f.service.prepareLaunch(previous.instance.instanceId, previous.instance.revision,
+    new AbortController().signal), { code: 'INSTANCE_NOT_FOUND' });
+  f.resume();
+  const second = await web.installPack(source, 'Website', () => true, first.taskId);
+  assert.notEqual(second.taskId, first.taskId);
+  const ready = await finished(f.service, second.taskId);
+  assert.equal(ready.task.execution.state, 'completed');
+  assert.ok(ready.instance);
+  assert.equal(ready.instance.state, 'ready');
+  assert.equal(ready.instance.isolation, 'on');
+  assert.notEqual(ready.instance.instanceId, previous.instance.instanceId);
+  const game = path.join(f.dataDirectory, 'roots', rootId, '.minecraft', 'versions', ready.instance.instanceId);
+  assert.equal(await readFile(path.join(game, 'config/client.properties'), 'utf8'), 'colour=green');
+  await f.service.close();
+  await f.storage.close();
+  f.offline();
+  const reopened = await StorageClient.open(entry, f.metadataDirectory);
+  const restarted = f.createService(reopened);
+  try {
+    await restarted.initialize();
+    assert.equal((await restarted.task(rootId, first.taskId)).task.execution.state, 'cancelled');
+    assert.equal((await restarted.task(rootId, second.taskId)).task.execution.state, 'completed');
+    const verified = await restarted.prepareLaunch(ready.instance.instanceId, ready.instance.revision, new AbortController().signal);
+    assert.equal(verified.layout.gameDirectory, game);
+    assert.deepEqual(await readFile(file), archive);
+  } finally { await restarted.close(); await reopened.close(); }
 });

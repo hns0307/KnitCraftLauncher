@@ -10,7 +10,7 @@ import { WorkerError } from '../services/workers/protocol.js';
 import type { Installation } from '../services/storage/installation.js';
 import type { RecordEnvelope } from '../services/storage/records.js';
 
-type Service = Pick<InstallerService, 'create' | 'list' | 'task' | 'cancel'>;
+type Service = Pick<InstallerService, 'create' | 'list' | 'listTasks' | 'task' | 'cancel'>;
 type TaskView = Awaited<ReturnType<Service['task']>>;
 export interface AdditionalTasks {
   get(root: string, taskId: string): Promise<InstanceData['tasks:get'] | undefined>;
@@ -147,10 +147,9 @@ export class InstallerAdapter {
     if (channel === 'tasks:list' && isInstancePayload(payload, channel)) {
       const items: TaskSnapshot[] = [];
       if (!payload.cursor) {
-        const summaries = await this.service.list(root); const seen = new Set<string>();
-        for (const item of summaries) {
-          if (item.rootId.toLowerCase() !== root || seen.has(item.taskId)) continue; seen.add(item.taskId);
-          const snapshot = taskSnapshot(await this.service.task(root, item.taskId), root, item.taskId);
+        for (const view of await this.service.listTasks(root)) {
+          if (view.instance?.rootId.toLowerCase() !== root) throw new InstanceContractError('TASK_NOT_OWNED');
+          const snapshot = taskSnapshot(view, root, view.instance.taskId);
           if (payload.state === undefined || payload.state === snapshot.state) items.push(snapshot);
         }
         for (const snapshot of await this.additional?.list(root) ?? []) if (payload.state === undefined || payload.state === snapshot.state) items.push(snapshot);

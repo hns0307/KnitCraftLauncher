@@ -52,6 +52,7 @@ async function storage(directory: string, ownerToken?: string): Promise<void> {
       try {
         const command = request.command;
         let task;
+        let tasks;
         let object;
         let installation;
         let catalog;
@@ -161,6 +162,11 @@ async function storage(directory: string, ownerToken?: string): Promise<void> {
         }
         else if (command.kind === 'mod-report:set') modReport = await store.write(modReportRecordId(command.taskId), 0, command.data, parseStoredModReport);
         else if (command.kind === 'get') task = await store.getTask(command.ownerId, command.taskId);
+        else if (command.kind === 'tasks:read-page') {
+          const root = await store.read('installation', parseInstallation);
+          if (root?.data.rootId.toLowerCase() !== command.ownerId.toLowerCase()) throw new WorkerError('NEEDS_RECOVERY');
+          tasks = await store.listTasks(command.ownerId, command.taskKind, command.afterTaskId);
+        }
         else if (command.kind === 'update') task = await store.updateTask(command.ownerId, command.taskId, command.expectedRevision, command.execution);
         else if (command.kind === 'resources:get') resources = await store.read('resource-library', parseResourceLibrary);
         else if (command.kind === 'resources:set') resources = await store.write('resource-library', command.expectedRevision, command.data, parseResourceLibrary);
@@ -202,7 +208,7 @@ async function storage(directory: string, ownerToken?: string): Promise<void> {
           else if (command.kind === 'object:remember') index.remember(command.sourceKey, command.object);
           else index.clear();
         } else { closing = true; transfers?.close(); index?.close(); await store.close(); }
-        send({ version: 1, kind: 'response', id: request.id, ok: true, ...(task === undefined ? {} : { task }), ...(object === undefined ? {} : { object }),
+        send({ version: 1, kind: 'response', id: request.id, ok: true, ...(task === undefined ? {} : { task }), ...(tasks === undefined ? {} : { tasks }), ...(object === undefined ? {} : { object }),
           ...(installation === undefined ? {} : { installation }), ...(catalog === undefined ? {} : { catalog }), ...(transfer === undefined ? {} : { transfer }),
           ...(instances === undefined ? {} : { instances }), ...(instance === undefined ? {} : { instance }), ...(profiles === undefined ? {} : { profiles }), ...(sessions === undefined ? {} : { sessions }), ...(settings === undefined ? {} : { settings }), ...(desktop === undefined ? {} : { desktop }), ...(resources === undefined ? {} : { resources }), ...(modJobs === undefined ? {} : { modJobs }), ...(modReport === undefined ? {} : { modReport }), ...(modPlan === undefined ? {} : { modPlan }), ...(modTransaction === undefined ? {} : { modTransaction }), ...(distributionProjections === undefined ? {} : { distributionProjections }), ...(modConfirmations === undefined ? {} : { modConfirmations }), ...(modResult === undefined ? {} : { modResult }), ...(modTargets === undefined ? {} : { modTargets }) });
         if (closing) port!.close();

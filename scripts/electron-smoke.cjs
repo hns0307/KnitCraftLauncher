@@ -305,11 +305,14 @@ async function verifyVanilla(window) {
   const choose = dialog.showOpenDialog;
   dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [process.env.OUCL_SMOKE_GAMES] });
   try {
-    await run("document.querySelector('.top-nav button[data-page=settings]').click(); document.querySelector('.root-settings button').click()");
+    await run("document.querySelector('.top-nav button[data-page=settings]').click()");
+    await until(window, "document.querySelector('.root-settings button:enabled')?.getClientRects().length");
+    await run("document.querySelector('.root-settings button:enabled').click()");
     await until(window, "document.querySelector('.registered-root')");
   } finally { dialog.showOpenDialog = choose; }
   const root = (await run('window.oucl.listRoots()')).data.items[0];
   assert.equal(root.available, true);
+  console.log('SMOKE_GAME_DIRECTORY_PASS', edition.id);
   const java = await choosePath(window, process.env.OUCL_SMOKE_JAVA, 'chooseJava');
   assert.ok(java);
   const accountId = (await run('window.oucl.listAccounts()')).data.items[0].accountId;
@@ -349,10 +352,12 @@ async function verifyVanilla(window) {
   const exited = await run(`window.oucl.getSession(${JSON.stringify(sessionId)})`);
   assert.equal(exited.data.state, 'exited');
   await run("document.querySelector('.top-nav [data-page=downloads]').click()");
-  await until(window, "document.querySelector('[data-task-center] .section-heading button')");
+  await until(window, "document.querySelector('[data-task-center] .section-heading button:enabled')?.getClientRects().length");
   await run("document.querySelector('[data-task-center] .section-heading button').click()");
   const task = `document.querySelector(` + JSON.stringify(`.install-task[data-task-id="${install.data.taskId}"]`) + `)`;
+  // Instance summaries and task history are independent page reads.
   await until(window, task);
+  await until(window, `document.querySelector('.instance-item[data-instance-id="${instanceId}"]')`);
   if (campus) {
     const placement = { theme: null, workbench: 'oucl.campus-workbench.campus', pages: {} };
     assert.ok((await plugins(window, { kind: 'appearance', appearance: placement })).ok);
@@ -363,6 +368,7 @@ async function verifyVanilla(window) {
     await run("document.querySelector('[data-plugin-recovery]').click()");
     await until(window, "!document.querySelector('.campus-topbar') && " + task);
   }
+  console.log('SMOKE_COMPLETED_TASK_AND_INSTANCE_PASS', edition.id);
   await require('./smoke-task-center.cjs')(window, instanceId, until);
   assert.equal(minecraft.deniedRequests(), 0);
   if (process.env.OUCL_SMOKE_PORTABLE) await seedSave({ rootId: root.rootId, instanceId });
@@ -565,6 +571,7 @@ async function run(window) {
       pageScreenshots[name] = { file, ...evidence };
       const overflow = await window.webContents.executeJavaScript('document.documentElement.scrollWidth > innerWidth'); assert.equal(overflow, false, name);
     }
+    console.log('SMOKE_PAGE_EVIDENCE_PASS', edition.id);
     if (campus) await verifyWorkbench(window);
     if (fullEdition) {
       await verifyFixedPack(window);

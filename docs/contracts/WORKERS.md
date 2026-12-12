@@ -19,3 +19,7 @@ A1-04b补充：私有存储消息现包含object:lookup/sourceKey、object:remem
 # 2026-10-27 接受凭据只读查询
 
 固定私有指令find-accepted与accept使用相同ownerId/requestId/taskKind/payloadDigest严格schema，但只查既有requests/tasks，不插入、恢复或更新任务；返回原StoredTask或缺失，参数/类型不符为REVISION_CONFLICT，不接受SQL/路径/额外字段。RecordStore持有原lease并串行派发，复用现有SQLite表/事务格式。用于加载器接受结果丢失后的本地恢复；renderer没有该原始指令权限。
+
+## 2026-12-12 · 安装和资源任务批量查询
+
+私有存储指令 `tasks:read-page` 接受已登记的游戏库 UUID（`ownerId`）、`install` 或 `download` 两种 `taskKind`，以及可选的 `afterTaskId`。worker 先复核登记，再以固定 SQL 按任务 ID 升序读取严格大于游标的最多 1,000 条同库同类记录。单次查询只读，不启动、恢复或修改任务。响应只含 `tasks` 列表，客户端校验每项的归属、类型、执行记录和游标顺序。该指令不对渲染端开放，也不改变 SQLite 表结构或公开分页契约。
