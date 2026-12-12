@@ -64,6 +64,8 @@ try {
       '      Path game = Path.of(args[i + 1]);',
       '      Path save = game.resolve("saves/SmokeWorld/level.dat");',
       '      if (Files.isRegularFile(save)) Files.copy(save, game.resolve("smoke-save-opened.dat"));',
+      '      Path config = game.resolve("config/web-pack.properties");',
+      '      if (Files.isRegularFile(config)) Files.copy(config, game.resolve("smoke-pack-opened.dat"));',
       '    }',
       '    System.out.println("OUCL_LOCAL_JVM_FIXTURE");',
       '    Thread.sleep(60000);',
@@ -102,6 +104,15 @@ try {
   }
   await smoke('restart');
   if (edition.id === 'standard' && environment.OUCL_SMOKE_OFFLINE === '1') {
+    const { modZip } = await import('../tests/fixtures/mod-zip.ts');
+    environment.OUCL_SMOKE_WEB_PACK = path.join(profile, 'retry.mrpack');
+    await writeFile(environment.OUCL_SMOKE_WEB_PACK, modZip([
+      ['modrinth.index.json', JSON.stringify({ formatVersion: 1, game: 'minecraft', name: 'Retry', versionId: '1',
+        dependencies: { minecraft: '1.20.1' }, files: [] })],
+      ['overrides/config/web-pack.properties', 'layer=common'],
+      ['client-overrides/config/web-pack.properties', 'layer=client'],
+    ]));
+    await smoke('web-import');
     await run(process.execPath, [path.resolve('scripts/loader-local-smoke.mjs')], environment);
     for (const selection of ['choose', 'restore', 'reordered', 'not-ready', 'missing-account', 'missing-instance']) {
       await run(electron, [...flags, path.resolve('scripts/electron-smoke.cjs')], { ...environment, OUCL_SMOKE_SELECTION: selection });
