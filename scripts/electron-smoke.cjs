@@ -4,6 +4,7 @@ const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { capturePageEvidence } = require('./smoke-page-capture.cjs');
+const verifyMultiplayer = require('./smoke-multiplayer.cjs');
 const { seedSave, verifyGameReadSave, verifyRelocation, verifySave } = require('./portable-relocation-fixture.cjs');
 
 app.disableHardwareAcceleration();
@@ -503,12 +504,6 @@ async function run(window) {
       assert.equal(channels.has('resources:search'), false);
       assert.equal(channels.has('resources:library'), true);
       assert.ok((await toggle(window, 'oucl.modrinth-search', true)).ok);
-      if (process.platform === 'win32' && process.arch === 'x64') {
-        const room = await window.webContents.executeJavaScript("window.oucl.multiplayer({ action: 'snapshot' })");
-        assert.ok(room.ok);
-        assert.equal(room.data.engineInstalled, false);
-        assert.equal(room.data.room, null);
-      }
     }
     if (campus) {
       const disabledPreview = await window.webContents.executeJavaScript('window.oucl.distributionSources()');
@@ -587,7 +582,9 @@ async function run(window) {
       assert.ok((await toggle(window, 'oucl.fixed-pack-preview', false)).ok);
     }
     assert.ok((await toggle(window, 'oucl.java-download', false)).ok);
+    const restoreMultiplayer = await verifyMultiplayer(window, edition, channels, toggle, until);
     if (process.env.OUCL_SMOKE_JAVA) await verifyVanilla(window);
+    await restoreMultiplayer?.();
     const settings = await window.webContents.executeJavaScript(`(async()=>{
       const old = await window.oucl.getSettings(); const changed = await window.oucl.updateSettings(crypto.randomUUID(), {expectedRevision:old.data.revision,patch:{memoryMiB:1024,isolationDefault:false}});
       const stale = await window.oucl.updateSettings(crypto.randomUUID(), {expectedRevision:old.data.revision,patch:{memoryMiB:2048}});

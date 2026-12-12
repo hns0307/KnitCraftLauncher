@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { checkWindowsAccountStorage } from './windows-account-storage.js';
 import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -31,6 +32,7 @@ void app.whenReady().then(async () => {
   let objects: ObjectStore | undefined;
   const pool = new HashPool(entry, 2);
   try {
+    const windowsAccountStorage = await checkWindowsAccountStorage(root);
     const storeDirectory = path.join(root, 'metadata'); await mkdir(storeDirectory);
     const ownerId = '00000000-0000-4000-8000-000000000001';
     const requestId = '00000000-0000-4000-8000-000000000002';
@@ -162,7 +164,7 @@ void app.whenReady().then(async () => {
     await objects.close(); objects = undefined;
     await client.close(); client = undefined; await pool.close();
     console.log('OUCL_WORKERS_RESULT:' + JSON.stringify({ status: 'PASS', electron: process.versions.electron, node: process.versions.node,
-      builtWorkerUsed: true, storageAcceptanceIdempotent: true, interruptedTaskProtected: true, hashBytes: result.size,
+      windowsAccountStorage, builtWorkerUsed: true, storageAcceptanceIdempotent: true, interruptedTaskProtected: true, hashBytes: result.size,
       hashElapsedMs, hashMatched: true, parentEventLoopTicks: ticks,
       progressEvents, cancellationJoined: true, fileHandleReleased: true, objectDeduplicated: true, provenanceSeparated: true,
       objectIndexRebuilt: true, durableTaskPreserved: true, artifactTransferVerified: true,

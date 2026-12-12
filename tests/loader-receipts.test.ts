@@ -54,6 +54,10 @@ test('all four loader receipts survive restart and offline catalog without new t
           loader: row.input.loader.kind, loaderVersion: row.input.loader.version };
         const result = await handleLoaders('loaders:create', { contractVersion: 1, requestId: row.requestId, payload }, true, randomUUID(), service.dispatcher());
         assert.ok(isLoaderResult(result, row.requestId, 'loaders:create')); assert.ok(result.ok); assert.equal(result.data.taskId, accepted.get(row.requestId));
+        const orphan = await storage.get(rootId, result.data.taskId);
+        assert.equal(orphan?.execution.state, 'needsRecovery');
+        assert.equal(orphan?.execution.attempt, 0);
+        assert.equal(installer.hasLiveInstalls(), false);
         const mismatch = await handleLoaders('loaders:create', { contractVersion: 1, requestId: row.requestId, payload: { ...payload, displayName: 'changed' } }, true, randomUUID(), service.dispatcher());
         assert.ok(!mismatch.ok); assert.equal(mismatch.error.code, 'REVISION_CONFLICT');
       }

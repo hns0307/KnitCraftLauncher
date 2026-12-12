@@ -1,0 +1,56 @@
+{
+  "timestamp": "2026-12-12T03:20:38.302Z",
+  "status": "PASS",
+  "edition": "standard",
+  "platform": "linux",
+  "electron": "45.0.0",
+  "productionMainAndPreload": true,
+  "fixtureMetadata": true,
+  "externalNetworkRequests": 0,
+  "installationAdmitted": false,
+  "selections": [
+    {
+      "loader": "fabric",
+      "minecraftVersion": "1.20.1",
+      "javaMajor": 17,
+      "selectedVersion": "0.16.14",
+      "unverified": true
+    },
+    {
+      "loader": "quilt",
+      "minecraftVersion": "1.20.1",
+      "javaMajor": 17,
+      "selectedVersion": "0.29.2",
+      "unverified": true
+    },
+    {
+      "loader": "forge",
+      "minecraftVersion": "1.20.1",
+      "javaMajor": 17,
+      "selectedVersion": "47.4.28",
+      "unverified": true
+    },
+    {
+      "loader": "neoforge",
+      "minecraftVersion": "1.21.1",
+      "javaMajor": 21,
+      "selectedVersion": "21.1.265",
+      "unverified": true
+    }
+  ],
+  "disabledAndRestored": [
+    "fabric",
+    "quilt",
+    "forge",
+    "neoforge"
+  ],
+  "unrelatedCatalogsAvailable": true,
+  "vanillaCompatible": true,
+  "unsupportedMatrixBlocked": true,
+  "unsupportedJavaBlocked": true,
+  "staleCatalogResponseIgnored": true,
+  "oldMinecraftOptionsCleared": true,
+  "smallWindowNoOverflow": true,
+  "metadataRequests": 28,
+  "ownerReleased": true
+}
