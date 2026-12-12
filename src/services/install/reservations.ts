@@ -16,6 +16,21 @@ export function installIdentity(namespace: string, name: string): string {
 
 type Repository = Pick<StorageClient, 'readInstances' | 'readInstance' | 'get' | 'update' | 'writeInstance' | 'writeInstances'>;
 
+/** A receipt alone preserves identity, but cannot authorize a new reservation or executor. */
+export async function reconcileBareReceipt(storage: Repository, task: StoredTask): Promise<void> {
+  const instanceId = installIdentity(task.taskId, 'instance');
+  const index = await storage.readInstances();
+  if (task.kind !== 'install' || index?.data.items.some(item => item.taskId === task.taskId || item.instanceId === instanceId)) {
+    throw new InstallerError('NEEDS_RECOVERY');
+  }
+  const { execution } = task;
+  if (execution.state === 'queued') {
+    await storage.update(task.ownerId, task.taskId, execution.revision, { ...execution, state: 'needsRecovery', revision: execution.revision + 1 });
+  } else if (!['failed', 'cancelled', 'needsRecovery'].includes(execution.state)) {
+    throw new InstallerError('NEEDS_RECOVERY');
+  }
+}
+
 // The installer must persist start before any execution. Older versions may already
 // have marked an empty reservation needsRecovery without advancing its queued task.
 function unstarted(record: InstanceRecord, task: StoredTask): boolean {

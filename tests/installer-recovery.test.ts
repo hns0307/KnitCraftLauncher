@@ -10,6 +10,7 @@ import { controlTask } from '../src/core/task/machine.js';
 import { InstallerAdapter } from '../src/ipc/installer-adapter.js';
 import { InstallMetadataService } from '../src/services/catalog/install-metadata.js';
 import { installIdentity, InstallerService } from '../src/services/install/installer.js';
+import { LoaderService } from '../src/services/loaders/service.js';
 import type { InstanceRecord, InstanceSummary } from '../src/services/storage/instance-records.js';
 import { WorkerError } from '../src/services/workers/protocol.js';
 import { StorageClient } from '../src/services/workers/storage-client.js';
@@ -21,6 +22,10 @@ const entry = new URL('../src/services/workers/entry.js', import.meta.url);
 const rootId = randomUUID();
 const input = { rootId, mcVersionId: '1.20.1', displayName: 'Test reservation', isolation: 'on' as const };
 const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+const loader = { kind: 'fabric' as const, version: '0.16.14' };
+const loaderInput = { rootId, minecraftVersion: input.mcVersionId, displayName: input.displayName,
+  isolation: input.isolation, loader: loader.kind, loaderVersion: loader.version };
+const loaderDigest = createHash('sha256').update(JSON.stringify({ ...input, loader })).digest('hex');
 
 async function fixture(t: TestContext) {
   const base = await mkdtemp(path.join(tmpdir(), 'kcl-install-recovery-'));
@@ -164,6 +169,81 @@ test('a repeated request reconciles an abandoned reservation without starting an
   assert.deepEqual(await service.create(request, input), { taskId: summary.taskId });
   await assertInactive(storage, service, summary.taskId, 'cancelled');
   assert.equal(f.starts(), 0);
+});
+
+test('a lost private loader reservation acknowledgement settles before a retry and never starts a second executor', async t => {
+  const f = await fixture(t);
+  const { service, storage } = await f.open();
+  let catalogs = 0;
+  const dispatch = new LoaderService({ catalog: async (kind, minecraftVersion) => {
+    catalogs++;
+    return { evidence: { sourceUrl: 'https://official.invalid', sha256: 'a'.repeat(64) },
+      items: [{ kind, minecraftVersion, loaderVersion: loader.version, stable: true }] };
+  } }, service).dispatcher();
+  const write = storage.writeInstance.bind(storage);
+  storage.writeInstance = async (...args) => {
+    await write(...args);
+    storage.writeInstance = write;
+    throw new WorkerError('TIMEOUT');
+  };
+  const requestId = randomUUID();
+  const create = (id: string) => dispatch('loaders:create', loaderInput, id);
+  await assert.rejects(create(requestId), { code: 'UNAVAILABLE' });
+  const accepted = await storage.findAccepted(rootId, requestId, 'install', loaderDigest);
+  assert.ok(accepted);
+  assert.equal(accepted.execution.attempt, 0);
+  await assertInactive(storage, service, accepted.taskId, 'cancelled');
+  const replies = await Promise.all([create(requestId), create(requestId)]);
+  assert.deepEqual(replies, [{ taskId: accepted.taskId }, { taskId: accepted.taskId }]);
+  assert.equal(catalogs, 1);
+  assert.equal(service.hasLiveInstalls(), false);
+
+  // The next request can use the name. Interrupt the first task update to replay
+  // the receipt while its real executor still owns this installation.
+  const fresh = randomUUID();
+  const update = storage.update.bind(storage);
+  const running: string[] = [];
+  storage.update = async (...args) => {
+    const saved = await update(...args);
+    if (saved.execution.state === 'running') running.push((await create(fresh)).taskId);
+    return saved;
+  };
+  const next = await create(fresh);
+  assert.notEqual(next.taskId, accepted.taskId);
+  const deadline = Date.now() + 15000;
+  while (service.hasLiveInstalls() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(service.hasLiveInstalls(), false);
+  assert.deepEqual(running, [next.taskId]);
+  assert.equal(catalogs, 2);
+  assert.equal((await storage.get(rootId, next.taskId))?.execution.attempt, 1);
+  assert.equal((await service.list(rootId)).length, 2);
+});
+
+test('offline loader receipts recover an unindexed reservation and reject mismatched records', async t => {
+  const f = await fixture(t);
+  const { storage } = await f.open();
+  async function seed(version: string) {
+    const requestId = randomUUID();
+    const task = await storage.accept(rootId, requestId, 'install', loaderDigest);
+    const instanceId = installIdentity(task.taskId, 'instance');
+    await storage.writeInstance(instanceId, 0, { formatVersion: 2, loader: { ...loader, version }, phase: 'reserved',
+      summary: { ...input, taskId: task.taskId, instanceId, state: 'installing', revision: 1 } });
+    return { requestId, taskId: task.taskId };
+  }
+  const valid = await seed(loader.version);
+  const mismatch = await seed('0.16.13');
+  for (let n = 0; n < 2; n++) {
+    const reopened = await f.open();
+    await reopened.service.initialize();
+    const dispatch = new LoaderService({ catalog: async () => assert.fail('Unexpected catalog request') }, reopened.service).dispatcher();
+    await assert.rejects(dispatch('loaders:create', loaderInput, mismatch.requestId), { code: 'NEEDS_RECOVERY' });
+    assert.equal((await reopened.storage.get(rootId, mismatch.taskId))?.execution.attempt, 0);
+    assert.deepEqual(await dispatch('loaders:create', loaderInput, valid.requestId), { taskId: valid.taskId });
+    await assertInactive(reopened.storage, reopened.service, valid.taskId, 'cancelled');
+    assert.equal((await reopened.service.list(rootId)).length, 1);
+    assert.equal(f.journal()?.records, 1);
+    assert.equal(reopened.service.hasLiveInstalls(), false);
+  }
 });
 
 test('startup reconciles pristine, legacy and partially settled reservations but never replays uncertain attempts', async t => {

@@ -33,7 +33,7 @@ import { InstallArtifacts } from './artifacts.js';
 import type { InstallRuntime } from './artifacts.js';
 import { InstallerError } from './installer-error.js';
 export { InstallerError } from './installer-error.js';
-import { installIdentity, reconcileInactiveInstall, reconcileInstallIndex } from './reservations.js';
+import { installIdentity, reconcileBareReceipt, reconcileInactiveInstall, reconcileInstallIndex } from './reservations.js';
 export { installIdentity } from './reservations.js';
 import { verifyLaunchInputs } from './launch-inputs.js';
 import type { JavaPackage } from '../java/runtime.js';
@@ -233,20 +233,47 @@ export class InstallerService {
     const canonical = canonicalLoaderInput(input);
     return this.enqueue(requestId, canonical);
   }
-  /** Read-only receipt recovery precedes remote catalog access; a request with different input is never reused. */
+  /** Recover a matching loader receipt before catalog access, without admitting another executor. */
   async findAcceptedLoader(requestId: string, input: CreateLoaderInstanceInput): Promise<{ taskId: string } | undefined> {
     if (this.closed || input.isolation !== 'on') throw new InstallerError('INSTALL_FAILED');
     const canonical = canonicalLoaderInput(input); const registered = await this.storage.readInstallation();
     if (!registered || registered.data.rootId !== canonical.rootId) throw new InstallerError('ROOT_UNAVAILABLE');
     const digest = createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
     const task = await this.storage.findAccepted(canonical.rootId, requestId.toLowerCase(), 'install', digest);
-    return task ? { taskId: task.taskId } : undefined;
+    if (!task) return undefined;
+    return this.queueAdmission(requestId, canonical, async () => {
+      if (this.closed) throw new InstallerError('INSTALL_FAILED');
+      if (this.live.has(task.taskId)) return { taskId: task.taskId };
+      // Another admission may have completed while this lookup waited for its turn.
+      const current = await this.storage.findAccepted(canonical.rootId, requestId.toLowerCase(), 'install', digest);
+      if (!current || current.taskId !== task.taskId) throw new InstallerError('NEEDS_RECOVERY');
+      if (!await this.reconcileSaved(canonical, current)) await reconcileBareReceipt(this.storage, current);
+      return { taskId: task.taskId };
+    });
   }
   private enqueue(requestId: string, canonical: CreateInput, pack?: AttachedPackFiles): Promise<{ taskId: string }> {
+    return this.queueAdmission(requestId, canonical, () => this.admit(requestId.toLowerCase(), canonical, pack));
+  }
+  private queueAdmission(requestId: string, canonical: CreateInput, operation: () => Promise<{ taskId: string }>): Promise<{ taskId: string }> {
     const key = `${canonical.rootId}:${requestId.toLowerCase()}:${JSON.stringify(canonical)}`; const pending = this.admissions.get(key); if (pending) return pending;
-    const admitted = this.admissionTail.then(() => this.admit(requestId.toLowerCase(), canonical, pack));
+    const admitted = this.admissionTail.then(operation);
     this.admissionTail = admitted.then(() => {}, () => {}); this.admissions.set(key, admitted);
     void admitted.finally(() => { this.admissions.delete(key); }).catch(() => {}); return admitted;
+  }
+  private async reconcileSaved(input: CreateInput, task: StoredTask): Promise<boolean> {
+    const instanceId = installIdentity(task.taskId, 'instance');
+    const old = await this.storage.readInstance(instanceId);
+    if (!old) return false;
+    const summary = old.data.summary;
+    if (old.revision !== summary.revision || summary.instanceId !== instanceId || summary.rootId !== input.rootId
+      || summary.taskId !== task.taskId || summary.mcVersionId !== input.mcVersionId || summary.displayName !== input.displayName
+      || input.isolation !== 'inherit' && summary.isolation !== input.isolation
+      || input.loader === undefined !== (old.data.loader?.kind === 'vanilla')
+      || input.loader !== undefined && (old.data.loader?.kind !== input.loader.kind || old.data.loader.version !== input.loader.version)) {
+      throw new InstallerError('NEEDS_RECOVERY');
+    }
+    await this.index(await reconcileInactiveInstall(this.storage, old.data, task));
+    return true;
   }
   private async admit(requestId: string, input: CreateInput, pack?: AttachedPackFiles): Promise<{ taskId: string }> {
     if (this.closed) throw new InstallerError('INSTALL_FAILED');
@@ -257,21 +284,18 @@ export class InstallerService {
       isolation: input.isolation === 'inherit' ? defaultIsolation ? 'on' : 'off' : input.isolation,
       instanceId: input.rootId, taskId: input.rootId, state: 'installing', revision: 1 });
     const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
-    let task = await this.storage.findAccepted(input.rootId, requestId, 'install', digest);
+    const receipt = await this.storage.findAccepted(input.rootId, requestId, 'install', digest);
+    let task = receipt;
     if (!task) {
       await this.metadata.requireSupportedJava(input.mcVersionId);
       if (this.closed) throw new InstallerError('INSTALL_FAILED');
       task = await this.storage.accept(input.rootId, requestId, 'install', digest);
     }
-    if (this.live.has(task.taskId)) return { taskId: task.taskId };
-    const instanceId = installIdentity(task.taskId, 'instance'); const old = await this.storage.readInstance(instanceId);
-    if (old) {
-      const summary = old.data.summary;
-      if (summary.rootId !== input.rootId || summary.taskId !== task.taskId || summary.mcVersionId !== input.mcVersionId
-        || summary.displayName !== input.displayName || input.isolation !== 'inherit' && summary.isolation !== input.isolation
-        || input.loader === undefined !== (old.data.loader?.kind === 'vanilla')
-        || input.loader !== undefined && (old.data.loader?.kind !== input.loader.kind || old.data.loader.version !== input.loader.version)) throw new InstallerError('NEEDS_RECOVERY');
-      await this.index(await reconcileInactiveInstall(this.storage, old.data, task));
+    if (this.live.has(task.taskId) || await this.reconcileSaved(input, task)) return { taskId: task.taskId };
+    // A rejection for a duplicate name has a failed task and no instance.
+    // Recheck the name below so an identical request still receives NAME_CONFLICT.
+    if (receipt && task.execution.state !== 'failed') {
+      await reconcileBareReceipt(this.storage, task);
       return { taskId: task.taskId };
     }
     const index = await this.storage.readInstances();
@@ -284,13 +308,15 @@ export class InstallerService {
       throw new InstallerError('NAME_CONFLICT');
     }
     if (!isDeepStrictEqual(task.execution, createExecution())) throw new InstallerError('NEEDS_RECOVERY');
+    const instanceId = installIdentity(task.taskId, 'instance');
     const record: InstanceRecord = { formatVersion: 2, loader: input.loader ?? { kind: 'vanilla' }, summary: { ...seed, instanceId, taskId: task.taskId }, phase: 'reserved' };
-    await this.storage.writeInstance(instanceId, 0, record);
-    try { await this.index(record.summary); }
-    catch (error) {
-      // The writer may have committed the index before the reply was lost. No
-      // executor has been registered yet, and the admission queue excludes retries.
-      await this.index(await reconcileInactiveInstall(this.storage, record, task));
+    try {
+      await this.storage.writeInstance(instanceId, 0, record);
+      await this.index(record.summary);
+    } catch (error) {
+      // Either write may have committed before its reply was lost. Only a
+      // matching record read back from storage proves that a reservation exists.
+      if (!await this.reconcileSaved(input, task)) await reconcileBareReceipt(this.storage, task);
       throw error;
     }
     const live: LiveInstall = { task, stage: 'metadata', controller: new AbortController(), done: Promise.resolve(), changes: Promise.resolve() };
