@@ -88,6 +88,24 @@ export function viewTarget(directories: InstanceDirectories, view: InstallView):
   return { directory: path.dirname(directories.layout.jar), relative: path.basename(directories.layout.jar) };
 }
 
+/** Derives the same published descriptors for installation and independent, read-only inspection. */
+export function versionDocuments(layout: GameLayout, prepared: PreparedInstallMetadata) {
+  const version = prepared.version;
+  const documents: { area: 'versionJson' | 'dependencyJson'; file: string; data: unknown }[] = [
+    { area: 'versionJson', file: layout.versionJson, data: { id: layout.instanceId, mainClass: version.mainClass, type: version.type,
+      javaVersion: { majorVersion: version.javaMajor }, assetIndex: version.assetIndex, arguments: { game: version.gameArguments, jvm: version.jvmArguments },
+      libraries: version.libraries.map(library => ({ name: library.name, downloads: library.artifact ? { artifact: library.artifact } : {} })) } },
+  ];
+  if (version.jarVersionId !== version.id) {
+    const id = path.basename(path.dirname(layout.jar));
+    documents.push({ area: 'dependencyJson', file: path.join(path.dirname(layout.jar), `${id}.json`),
+      data: { schemaVersion: 1, revision: 1, data: { versionRecordId: id, mcVersionId: version.jarVersionId,
+        metadataSha1: prepared.metadataSha1ByVersion[version.jarVersionId],
+        document: JSON.parse(prepared.versionDocuments[version.jarVersionId]!) as unknown } } });
+  }
+  return documents;
+}
+
 /** Writes a derived JSON entry atomically, never replacing an unknown or conflicting existing file. */
 export async function writeDerivedJson(file: string, data: unknown): Promise<void> {
   await guardDirectory(path.dirname(file)); const body = JSON.stringify(data) + '\n';

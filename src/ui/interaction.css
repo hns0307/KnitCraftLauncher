@@ -101,6 +101,13 @@ textarea{font:inherit;font-size:13px;padding:12px;border:1px solid var(--outline
 .instance-overview-facts > div { display: grid; grid-template-columns: minmax(85px, .4fr) minmax(0, 1fr); gap: 12px; }
 .instance-overview-facts dt { color: var(--muted); }
 .instance-overview-facts dd { margin: 0; overflow-wrap: anywhere; }
+.instance-integrity { padding-block: 10px; border-block: 1px solid var(--outline); }
+.instance-integrity p { margin: 6px 0 0; }
+.instance-integrity details { margin-top: 8px; }
+.instance-integrity summary { cursor: pointer; }
+.instance-integrity ul { max-height: 16rem; overflow-y: auto; padding-inline-start: 20px; }
+.instance-integrity li { padding-block: 5px; }
+.instance-integrity code { display: block; overflow-wrap: anywhere; color: var(--muted); }
 .instance-overview-tasks { padding-inline-start: 20px; }
 .instance-overview-tasks li { padding-block: 8px; overflow-wrap: anywhere; }
 .instance-overview-tasks small { display: block; }

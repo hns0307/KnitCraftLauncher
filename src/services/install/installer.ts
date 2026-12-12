@@ -27,7 +27,7 @@ import { parseStoredLoaderProfile } from '../loaders/install-metadata.js';
 import { composeLoaderInstall } from '../loaders/compose.js';
 import type { InstallDownloadProgress } from './downloads.js';
 import { artifactSpec } from './metadata-object.js';
-import { ensureChildDirectory, instanceGameLayout, prepareInstanceDirectories, prepareInstanceNatives, viewTarget, writeDerivedJson } from './instance-files.js';
+import { ensureChildDirectory, instanceGameLayout, prepareInstanceDirectories, prepareInstanceNatives, versionDocuments, viewTarget, writeDerivedJson } from './instance-files.js';
 import { hasCode } from '../storage/files.js';
 import { InstallArtifacts } from './artifacts.js';
 import type { InstallRuntime } from './artifacts.js';
@@ -471,16 +471,8 @@ export class InstallerService {
           return { file: path.join(runtime.dataDirectory, 'store', 'objects', 'sha256', object.digest.slice(0, 2), object.digest), sha256: object.digest, size: object.size, exclude: native.exclude };
         });
         await prepareInstanceNatives(directories.layout.versionDirectory, archives, runtime.extractor, runtime.hashes, live.controller.signal); check();
-        const version = prepared.version;
-        await writeDerivedJson(directories.layout.versionJson, { id: record.summary.instanceId, mainClass: version.mainClass, type: version.type,
-          javaVersion: { majorVersion: version.javaMajor }, assetIndex: version.assetIndex, arguments: { game: version.gameArguments, jvm: version.jvmArguments },
-          libraries: version.libraries.map(library => ({ name: library.name, downloads: library.artifact ? { artifact: library.artifact } : {} })) });
-        if (version.jarVersionId !== version.id) {
-          const dependencyId = path.basename(path.dirname(directories.layout.jar));
-          await writeDerivedJson(path.join(path.dirname(directories.layout.jar), `${dependencyId}.json`), {
-            schemaVersion: 1, revision: 1, data: { versionRecordId: dependencyId, mcVersionId: version.jarVersionId,
-              metadataSha1: prepared.metadataSha1ByVersion[version.jarVersionId], document: JSON.parse(prepared.versionDocuments[version.jarVersionId]!) as unknown }
-          });
+        for (const document of versionDocuments(directories.layout, prepared)) {
+          await writeDerivedJson(document.file, document.data);
         }
         if (pack) { check(); await pack.publish(directories.layout.gameDirectory, live.controller.signal); check(); }
         await this.event(live, { kind: 'verified' });

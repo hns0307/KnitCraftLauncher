@@ -7,6 +7,9 @@ import { LoaderInstallMetadataService } from '../../services/loaders/install-met
 import { LoaderMavenResolver } from '../../services/loaders/maven.js';
 import { InstallerArtifactResolver } from '../../services/loaders/installer-artifact.js';
 import { InstallerPreparationService } from '../../services/loaders/installer-preparation.js';
+import { checkInstalledVanilla } from '../../services/install/instance-integrity.js';
+import { IntegrityAdapter } from '../../ipc/instance-integrity.js';
+import { INTEGRITY_CHANNEL } from '../../shared/contracts/instance-integrity.js';
 import { InstallerAdapter } from '../../ipc/installer-adapter.js';
 import { handleInstances } from '../../ipc/instances.js';
 import { handleInstancesV2 } from '../../ipc/instances-v2.js';
@@ -22,13 +25,19 @@ export default async function activate(context: PluginContext): Promise<void> {
   const metadata = new InstallMetadataService(catalog, new OfficialMetadataReader(transport));
   // Existing loader instances still require their pinned metadata and launch checks in either edition.
   const loaderCatalog = new LoaderMetadataClient(new OfficialMetadataReader(transport, isOfficialLoaderMetadataUrl));
+  const artifacts = context.require('artifacts');
   const installer = new InstallerService(storage, worker('entry.cjs'), metadata,
     new LoaderInstallMetadataService(metadata, loaderCatalog, new LoaderMavenResolver(transport)),
     new InstallerPreparationService(metadata, loaderCatalog, new InstallerArtifactResolver(transport)),
     async (major, id, signal) => (await java.ensure(major, id, signal)).executable,
-    context.require('preferences'), transport, context.require('artifacts'));
+    context.require('preferences'), transport, artifacts);
   context.onDispose(() => installer.close());
   await installer.initialize();
+  const integrity = new IntegrityAdapter((query, signal) =>
+    artifacts.withReadOnlyHashes(hashes => checkInstalledVanilla(storage, query, hashes, signal)));
+  context.onDispose(() => integrity.close());
+  context.onOwnerRevoked(id => integrity.removeSender(id));
+  context.handle(INTEGRITY_CHANNEL, (event, input, trusted) => integrity.handle(input, trusted, event.sender.id, randomUUID()));
   const adapter = new InstallerAdapter(installer, storage, tasks);
   context.onDispose(() => adapter.close());
   context.onOwnerRevoked(id => adapter.removeSender(id));
