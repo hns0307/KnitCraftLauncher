@@ -10,6 +10,7 @@ import { esbuildPluginCatalog, generatePluginTypes } from './plugin-catalog.mjs'
 await generatePluginTypes();
 
 const fixtures = {
+  'web-pack-retry': ['web-pack-retry-ui', 'verifyWebPackRetry'],
   maintenance: ['maintenance-ui', 'verifyMaintenance'],
   plugins: ['plugin-fallback-ui', 'verifyPluginFallback'],
   'first-run': ['first-run-ui', 'verifyFirstRun'],

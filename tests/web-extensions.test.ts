@@ -3,6 +3,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { link, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
+import type { TestContext } from 'node:test';
+import type { InstallerService } from '../src/services/install/installer.js';
+import { createExecution } from '../src/core/task/machine.js';
+import { webPackImports } from '../src/services/web/pack-imports.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { handleWebExtensions } from '../src/ipc/web-extensions.js';
 import { MAX_WEB_DOWNLOAD_BYTES } from '../src/shared/contracts/web-extensions.js';
@@ -192,4 +196,126 @@ test('resourcepack import obeys the game lease and cannot replace existing bytes
   await assert.rejects(importer.installAddon(source, instanceId, 1, () => true), { code: 'FILE_EXISTS' });
   assert.deepEqual(await readFile(installed), bytes);
   await assert.rejects(readFile(lock), { code: 'ENOENT' });
+});
+
+async function confirmedPack(t: TestContext) {
+  const root = process.env.OUCL_SOURCE_ROOT ?? process.cwd();
+  const directory = await mkdtemp(path.join(root, '.oucl-pack-download-'));
+  const cleanup = new AsyncDisposableStack();
+  t.after(() => cleanup.disposeAsync());
+  cleanup.defer(() => rm(directory, { recursive: true, force: true }));
+  const archiveName = 'OUCL-PE-Forge-Smoke-1.0.0.mrpack';
+  const bytes = await readFile(path.join(root, 'docs/work-packages/P-E/sample', archiveName));
+  const rootId = randomUUID();
+  const disabled = new Set<string>();
+  const tasks = new Map<string, Awaited<ReturnType<InstallerService['task']>>>();
+  const requests = new Set<string>();
+  let available = true;
+  let trusted = true;
+  let revision = 1;
+  let interrupt = false;
+  const storage = { async readInstallation() {
+    const current = { schemaVersion: 1 as const, revision, data: { rootId, dataDirectory: directory } };
+    if (interrupt) { interrupt = false; revision++; }
+    return current;
+  } };
+  const options = webPackImports(storage, {
+    async task(owner, taskId) {
+      assert.equal(owner, rootId);
+      const task = tasks.get(taskId);
+      if (!task || !available) throw new Error('Task unavailable');
+      return task;
+    },
+    async transferResource() { throw new Error('Unexpected transfer during preview'); },
+    async createFromPack(requestId, input, pack) {
+      assert.deepEqual(input, { rootId, displayName: input.displayName, mcVersionId: '1.20.1', isolation: 'on',
+        loader: { kind: 'forge', version: '47.4.28' } });
+      assert.equal(pack.sha256, createHash('sha256').update(bytes).digest('hex'));
+      assert.ok(!requests.has(requestId));
+      if (input.displayName === 'Reserved') throw Object.assign(new Error(), { code: 'NAME_CONFLICT' });
+      requests.add(requestId);
+      const taskId = randomUUID();
+      tasks.set(taskId, { task: { taskId, ownerId: rootId, kind: 'install', execution: createExecution() }, stage: 'queued',
+        instance: { ...input, taskId, instanceId: randomUUID(), state: 'installing', revision: 1 } });
+      return { taskId };
+    },
+  }, async () => { throw new Error('Unexpected network'); }, id => !disabled.has(id));
+  const manager = new WebDownloads(directory, { read: inspectWebFile }, new WebImports(options), () => {});
+  cleanup.defer(() => manager.close());
+  const item = new TestItem('https://example.com/' + archiveName, bytes.length);
+  item.getFilename = () => archiveName;
+  assert.equal(manager.admit(item), true);
+  const snapshot = () => manager.snapshots()[0]!;
+  const id = snapshot().id;
+  manager.confirm(id);
+  await writeFile(item.path, bytes);
+  item.ended('completed');
+  for (let attempt = 0; attempt < 100 && snapshot().status === 'checking'; attempt++) await delay(10);
+  assert.equal(snapshot().status, 'ready');
+  assert.equal(snapshot().packPreview?.overrides, 2);
+  const install = (name = 'My Pack') => manager.installPack(id, name, () => trusted);
+  const current = () => tasks.get(snapshot().packTaskId!)!;
+  function end(state: 'cancelled' | 'failed' | 'needsRecovery' | 'completed') {
+    current().task.execution.state = state;
+    current().instance!.state = state === 'completed' ? 'ready' : state;
+  }
+  return { tasks, snapshot, current, end, install, disabled, bytes, file: item.path,
+    offline: () => { available = false; }, revoke: () => { trusted = false; }, relocate: () => { interrupt = true; } };
+}
+
+test('one confirmed Forge download can be imported again only after matching cancellation or failure', async t => {
+  const f = await confirmedPack(t);
+  await f.install();
+  const original = f.snapshot().packTaskId;
+  for (const state of ['queued', 'running', 'committing', 'cancelling', 'failing', 'needsRecovery', 'completed'] as const) {
+    f.current().task.execution.state = state;
+    await assert.rejects(f.install(), { code: 'REQUEST_CONFLICT' });
+    assert.equal(f.snapshot().packTaskId, original);
+  }
+  f.current().task.execution.state = 'cancelled';
+  await assert.rejects(f.install(), { code: 'REQUEST_CONFLICT' });
+  f.end('cancelled');
+  await assert.rejects(f.install('Reserved'), { code: 'FILE_EXISTS' });
+  assert.equal(f.snapshot().packTaskId, original);
+  const concurrent = await Promise.allSettled([f.install(), f.install()]);
+  assert.equal(concurrent.filter(result => result.status === 'fulfilled').length, 1);
+  assert.notEqual(f.snapshot().packTaskId, original);
+  f.end('failed');
+  await f.install('Another Pack');
+  f.end('completed');
+  await assert.rejects(f.install(), { code: 'REQUEST_CONFLICT' });
+  assert.deepEqual([...f.tasks.values()].map(row => row.task.execution.state), ['cancelled', 'failed', 'completed']);
+  assert.equal(f.current().instance!.displayName, 'Another Pack');
+  assert.equal(new Set([...f.tasks.values()].map(row => row.instance!.instanceId)).size, 3);
+  assert.deepEqual(await readFile(f.file), f.bytes);
+});
+
+test('pack retry checks the current plugins, file digest, target name, owner and task availability', async t => {
+  const f = await confirmedPack(t);
+  f.relocate();
+  await assert.rejects(f.install(), { code: 'INSTANCE_CHANGED' });
+  assert.equal(f.snapshot().packTaskId, null);
+  await f.install();
+  f.end('failed');
+  const original = f.snapshot().packTaskId;
+  for (const id of ['oucl.pack-import', 'oucl.forge']) {
+    f.disabled.add(id);
+    await assert.rejects(f.install(), { code: 'UNSUPPORTED_IMPORT' });
+    f.disabled.delete(id);
+  }
+  await assert.rejects(f.install('  '), { code: 'INVALID_ARGUMENT' });
+  await writeFile(f.file, Buffer.alloc(f.bytes.length));
+  await assert.rejects(f.install(), { code: 'UNAVAILABLE' });
+  await writeFile(f.file, f.bytes);
+  await f.install();
+  assert.equal(f.tasks.size, 2);
+  assert.notEqual(f.snapshot().packTaskId, original);
+  f.end('cancelled');
+  f.current().task.ownerId = randomUUID();
+  await assert.rejects(f.install(), { code: 'REQUEST_CONFLICT' });
+  f.offline();
+  await assert.rejects(f.install(), { code: 'UNAVAILABLE' });
+  f.revoke();
+  await assert.rejects(f.install(), { code: 'INVALID_SENDER' });
+  assert.equal(f.tasks.size, 2);
 });

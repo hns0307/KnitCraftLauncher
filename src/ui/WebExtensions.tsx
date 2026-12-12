@@ -1,12 +1,38 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import type { InstanceSummary } from '../shared/contracts/instances.js';
-import type { WebAction, WebBounds, WebErrorCode, WebSnapshot } from '../shared/contracts/web-extensions.js';
+import type { InstanceSummary, TaskSnapshot } from '../shared/contracts/instances.js';
+import type { WebAction, WebBounds, WebDownload, WebErrorCode, WebSnapshot } from '../shared/contracts/web-extensions.js';
 import { MAX_WEB_TABS } from '../shared/contracts/web-extensions.js';
 import { WEB_DOWNLOAD_STATE, WEB_ERRORS_TEXT, WEB_FILE_KIND, WEB_TEXT } from '../shared/locales/web-extensions.js';
+import { InstallTask } from './InstallPanel.js';
+import { useLauncher } from './launcher-state.js';
 import './web-extensions.css';
 
 function volume(bytes: number): string { return `${(bytes / 1024 ** 2).toFixed(1)} MB`; }
+
+/** The current download owns the task ID. Only its confirmed terminal state can reveal the retry form. */
+function PackTask({ taskId, retry }: { taskId: string; retry: React.ReactNode }) {
+  const rootId = useLauncher(state => state.rootId);
+  const task = useLauncher(state => state.tasks.find(item => item.taskId === taskId && item.kind === 'install'));
+  const query = useLauncher(state => state.queryTask);
+  const [settled, setSettled] = useState<TaskSnapshot>();
+  const latest = settled && task && settled.revision >= task.revision ? settled : task;
+  useEffect(() => { if (rootId && !task) void query(taskId); }, [taskId, query, rootId, task]);
+  return <>
+    <div className="web-controls">
+      <button type="button" className="secondary" onClick={() => {
+        void query(taskId);
+        useLauncher.getState().setPage('tasks');
+      }}>{WEB_TEXT.viewPackTask}</button>
+      <code>{taskId}</code>
+    </div>
+    {latest ? <InstallTask initial={latest} onSettled={setSettled} /> : <div className="web-controls">
+      <span role="status">{WEB_TEXT.packUnknown}</span>
+      <button type="button" className="secondary" onClick={() => { void query(taskId); }}>{WEB_TEXT.checkPackTask}</button>
+    </div>}
+    {(latest?.state === 'failed' || latest?.state === 'cancelled') && retry}
+  </>;
+}
 
 /** Local launcher controls. The actual site runs in a main-owned Chromium view. */
 export function WebExtensions({ enabled, instances, onSkinDraft, resourcesEnabled = true }: {
@@ -15,6 +41,7 @@ export function WebExtensions({ enabled, instances, onSkinDraft, resourcesEnable
   const [data, setData] = useState<WebSnapshot>();
   const [address, setAddress] = useState('');
   const [error, setError] = useState<WebErrorCode>();
+  const [packError, setPackError] = useState(false);
   const [instanceId, setInstanceId] = useState('');
   const [packNames, setPackNames] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -94,7 +121,7 @@ export function WebExtensions({ enabled, instances, onSkinDraft, resourcesEnable
   async function run(action: WebAction): Promise<void> {
     const bridge = window.oucl;
     if (!bridge || running.current) return;
-    running.current = true; setBusy(true); setError(undefined);
+    running.current = true; setBusy(true); setError(undefined); setPackError(action.kind === 'installPack');
     try {
       const result = await bridge.webExtensions(action);
       if (!live.current) return;
@@ -114,6 +141,18 @@ export function WebExtensions({ enabled, instances, onSkinDraft, resourcesEnable
     event.preventDefault();
     const url = address.trim();
     if (url) void run(active ? { kind: 'navigate', tabId: active.id, url } : { kind: 'open', url });
+  }
+
+  function packControls(item: WebDownload, enabled: boolean) {
+    const name = packNames[item.id] ?? item.packPreview?.name ?? '';
+    const form = enabled && <div className="web-controls">
+      <input aria-label={WEB_TEXT.packName} maxLength={80} value={name} disabled={busy}
+        onChange={event => { const value = event.currentTarget.value; setPackNames(values => ({ ...values, [item.id]: value })); }} />
+      <button type="button" disabled={busy || !name.trim()} onClick={() => {
+        void run({ kind: 'installPack', downloadId: item.id, name: name.trim() });
+      }}>{item.packTaskId ? WEB_TEXT.retryPack : WEB_TEXT.installPack}</button>
+    </div>;
+    return item.packTaskId ? <PackTask key={item.packTaskId} taskId={item.packTaskId} retry={form} /> : form;
   }
 
   return <section className="panel web-extensions" aria-label={WEB_TEXT.title} ref={panel}>
@@ -156,7 +195,7 @@ export function WebExtensions({ enabled, instances, onSkinDraft, resourcesEnable
       <button type="button" disabled={busy} onClick={() => { void run({ kind: 'acceptPopup', popupId: data.popup!.id }); }}>{WEB_TEXT.acceptPopup}</button>
       <button type="button" className="secondary" onClick={() => { void run({ kind: 'dismissPopup', popupId: data.popup!.id }); }}>{WEB_TEXT.cancel}</button>
     </div>}
-    {error && <p role="alert" className="form-error">{WEB_ERRORS_TEXT[error]}</p>}
+    {error && <p role="alert" className="form-error">{packError && error === 'UNSUPPORTED_IMPORT' ? WEB_TEXT.packUnsupported : WEB_ERRORS_TEXT[error]}</p>}
     {data?.bookmarks.length ? <details className="web-library">
       <summary>{WEB_TEXT.bookmarks} · {data.bookmarks.length}</summary>
       <ul>{data.bookmarks.map(item => <li key={item.id}>
@@ -170,18 +209,12 @@ export function WebExtensions({ enabled, instances, onSkinDraft, resourcesEnable
       <ul>{data.downloads.map(item => <li key={item.id}>
         <div><strong>{item.filename}</strong> · {WEB_FILE_KIND[item.fileKind]} · {WEB_DOWNLOAD_STATE[item.status]}</div>
         <small>{item.origin}{item.receivedBytes > 0 && ` · ${volume(item.receivedBytes)}`}{item.totalBytes !== null && ` / ${volume(item.totalBytes)}`}</small>
-        {item.note && <p role="status">{WEB_TEXT[item.note]}</p>}
+        {item.note && !item.packTaskId && <p role="status">{WEB_TEXT[item.note]}</p>}
         {item.status === 'ready' && item.packPreview && <>
           <p>{item.packPreview.name} · Minecraft {item.packPreview.minecraft} · {item.packPreview.loader}</p>
           <p>{WEB_TEXT.packFiles} {item.packPreview.required} · {WEB_TEXT.packOptional} {item.packPreview.optional} · {WEB_TEXT.packOverrides} {item.packPreview.overrides}</p>
-          {data.packImport && !item.packTaskId ? <div className="web-controls">
-            <input aria-label={WEB_TEXT.packName} maxLength={80} value={packNames[item.id] ?? item.packPreview.name}
-              onChange={event => { const name = event.currentTarget.value; setPackNames(values => ({ ...values, [item.id]: name })); }} />
-            <button type="button" disabled={busy || !(packNames[item.id] ?? item.packPreview.name).trim()} onClick={() => {
-              const name = (packNames[item.id] ?? item.packPreview!.name).trim();
-              void run({ kind: 'installPack', downloadId: item.id, name });
-            }}>{WEB_TEXT.installPack}</button>
-          </div> : !data.packImport ? <p>{WEB_TEXT.packExport}</p> : null}
+          {packControls(item, data.packImport)}
+          {!data.packImport && <p>{WEB_TEXT.packExport}</p>}
         </>}
         <div className="web-controls">
           {item.status === 'confirmation' && <button type="button" disabled={busy} onClick={() => { void run({ kind: 'download', downloadId: item.id }); }}>{WEB_TEXT.confirmDownload}</button>}

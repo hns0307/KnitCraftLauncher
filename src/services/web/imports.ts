@@ -17,6 +17,7 @@ export interface WebImportOptions {
   resources?: Pick<ResourceService, 'download'>;
   resourceProvider?: () => Pick<ResourceService, 'download'> | undefined;
   canImportPack?: () => boolean;
+  canRetryPack?: (taskId: string) => Promise<boolean>;
   transport?: typeof fetch;
   installPack?: (source: WebImportFile, name: string, authorize: () => boolean) => Promise<{ taskId: string }>;
 }
@@ -37,10 +38,15 @@ export class WebImports {
 
   get hasPackImport(): boolean { return this.options.installPack !== undefined && (this.options.canImportPack?.() ?? true); }
 
-  async installPack(source: WebImportFile, name: string, authorize: () => boolean): Promise<{ taskId: string }> {
+  /** Reuse only confirmed, unchanged bytes. The install service owns the previous task's outcome. */
+  async installPack(source: WebImportFile, name: string, authorize: () => boolean, previousTaskId?: string): Promise<{ taskId: string }> {
     if (!this.hasPackImport || !this.options.installPack || source.proof.kind !== 'modpack') throw new WebError('UNSUPPORTED_IMPORT');
+    if (!name || name.length > 80 || name !== name.trim() || /[\p{C}]/u.test(name)) throw new WebError('INVALID_ARGUMENT');
+    if (!authorize()) throw new WebError('INVALID_SENDER');
+    if (previousTaskId && !await this.options.canRetryPack?.(previousTaskId)) throw new WebError('REQUEST_CONFLICT');
     await fileChecked(source.file, source.proof);
     if (!authorize()) throw new WebError('INVALID_SENDER');
+    if (!this.hasPackImport) throw new WebError('UNSUPPORTED_IMPORT');
     return this.options.installPack(source, name, authorize);
   }
 
@@ -70,6 +76,7 @@ export class WebImports {
 
 export function mapWebImportFailure(error: unknown): WebError {
   if (error instanceof WebError) return error;
+  if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'NAME_CONFLICT') return new WebError('FILE_EXISTS');
   if (typeof error === 'object' && error !== null && 'code' in error && WEB_ERRORS.includes(error.code as WebErrorCode)) {
     return new WebError(error.code as WebErrorCode);
   }

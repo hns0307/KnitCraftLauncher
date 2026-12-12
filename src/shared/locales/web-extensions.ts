@@ -10,6 +10,9 @@ export const WEB_TEXT = {
   packExport: '已识别 Modrinth 整合包，可另存。', importsOther: '无法匹配安装来源的文件可另存。',
   packName: '新隔离实例名称', installPack: '新建隔离实例', packFiles: '必需文件', packOptional: '可选文件', packOverrides: '配置覆盖文件',
   packQueued: '已创建整合包安装任务，可在任务中心查看。',
+  retryPack: '重新导入', viewPackTask: '查看安装任务', checkPackTask: '重新查询安装任务',
+  packUnknown: '尚未确认安装结果，请先查看原任务。',
+  packUnsupported: '请检查整合包格式，并确认已启用整合包导入和对应的模组加载器。',
   layoutWait: '网页加载中…', loadFailed: '页面加载失败。可重试，或在系统浏览器打开。',
   popup: '站点请求打开', acceptPopup: '在新标签页打开', browserFallback: '部分站点的登录流程需要系统浏览器。',
   imported: '已导入实例', resourceQueued: '已加入资源下载任务。完成后可在资源库确认安装。',
@@ -21,7 +24,7 @@ export const WEB_ERRORS_TEXT: Record<WebErrorCode, string> = {
   URL_BLOCKED: '该网址不符合公开 HTTPS 浏览规则。', LIMIT: '已达到网站中心的数量或大小限制。',
   NOT_FOUND: '找不到所选项目。', REQUEST_CONFLICT: '请求已变更。', TIMEOUT: '操作超时，请查看当前状态。',
   UNAVAILABLE: '操作暂时不可用。', INSTANCE_BUSY: '实例正在运行或维护。', INSTANCE_CHANGED: '实例已变更，请重新选择。',
-  FILE_EXISTS: '目标文件已存在。', UNSUPPORTED_IMPORT: '当前文件没有可用的导入方式。',
+  FILE_EXISTS: '已有同名文件或实例，请更换名称。', UNSUPPORTED_IMPORT: '当前文件没有可用的导入方式。',
 };
 
 export const WEB_DOWNLOAD_STATE: Record<WebDownloadState, string> = {

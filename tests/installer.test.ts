@@ -522,3 +522,55 @@ test('prepared launch final verification succeeds with every materialization and
     assert.equal(writes, 0);
   } finally { await hashes.close(); await f.close(); }
 });
+
+test('an interrupted website pack keeps its cancelled task and retries in a new isolated instance offline', async t => {
+  const { WebImports } = await import('../src/services/web/imports.js');
+  const { webPackImports } = await import('../src/services/web/pack-imports.js');
+  const { inspectWebFile } = await import('../src/services/web/classify.js');
+  const { modZip } = await import('./fixtures/mod-zip.js');
+  const f = await fixture('fabric', '1.20.1', '0.16.14');
+  t.after(f.close);
+  const filename = 'website.mrpack';
+  const file = path.join(f.root, filename);
+  const archive = modZip([['modrinth.index.json', JSON.stringify({ formatVersion: 1, game: 'minecraft',
+    name: 'Website', versionId: '1.0', files: [], dependencies: { minecraft: '1.20.1', 'fabric-loader': '0.16.14' } })],
+  ['overrides/config/client.properties', 'colour=green']]);
+  await writeFile(file, archive);
+  const source = { file, filename, proof: await inspectWebFile(file, filename) };
+  const web = new WebImports(webPackImports(f.storage, f.service, fetch, () => true));
+  f.delay();
+  const first = await web.installPack(source, 'Website', () => true);
+  await f.waitForFetch();
+  await assert.rejects(web.installPack(source, 'Website', () => true, first.taskId), { code: 'REQUEST_CONFLICT' });
+  await f.service.cancel(rootId, first.taskId);
+  const previous = await finished(f.service, first.taskId);
+  assert.equal(previous.task.execution.state, 'cancelled');
+  assert.equal(previous.instance?.state, 'cancelled');
+  assert.ok(previous.instance);
+  await assert.rejects(f.service.prepareLaunch(previous.instance.instanceId, previous.instance.revision,
+    new AbortController().signal), { code: 'INSTANCE_NOT_FOUND' });
+  f.resume();
+  const second = await web.installPack(source, 'Website', () => true, first.taskId);
+  assert.notEqual(second.taskId, first.taskId);
+  const ready = await finished(f.service, second.taskId);
+  assert.equal(ready.task.execution.state, 'completed');
+  assert.ok(ready.instance);
+  assert.equal(ready.instance.state, 'ready');
+  assert.equal(ready.instance.isolation, 'on');
+  assert.notEqual(ready.instance.instanceId, previous.instance.instanceId);
+  const game = path.join(f.dataDirectory, 'roots', rootId, '.minecraft', 'versions', ready.instance.instanceId);
+  assert.equal(await readFile(path.join(game, 'config/client.properties'), 'utf8'), 'colour=green');
+  await f.service.close();
+  await f.storage.close();
+  f.offline();
+  const reopened = await StorageClient.open(entry, f.metadataDirectory);
+  const restarted = f.createService(reopened);
+  try {
+    await restarted.initialize();
+    assert.equal((await restarted.task(rootId, first.taskId)).task.execution.state, 'cancelled');
+    assert.equal((await restarted.task(rootId, second.taskId)).task.execution.state, 'completed');
+    const verified = await restarted.prepareLaunch(ready.instance.instanceId, ready.instance.revision, new AbortController().signal);
+    assert.equal(verified.layout.gameDirectory, game);
+    assert.deepEqual(await readFile(file), archive);
+  } finally { await restarted.close(); await reopened.close(); }
+});
