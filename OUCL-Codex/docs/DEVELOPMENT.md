@@ -75,6 +75,12 @@ node --test .test-build/tests/installation-fixture.test.js
 node --test --test-name-pattern="installer refuses Minecraft" .test-build/tests/installer.test.js
 ```
 
+[固定整合包预览测试](../../tests/fixed-pack-preview.test.ts)默认运行同次编译的 worker，覆盖样本校验、异常退出、重复回执、取消和超时。运行 `pnpm check` 后还可以指定本次标准版构建的打包文件单独复验。两种入口都会清理自己创建的临时目录。
+
+```sh
+OUCL_FIXED_PACK_WORKER="$PWD/dist/workers/fixed-pack.cjs" node --test .test-build/tests/fixed-pack-preview.test.js
+```
+
 ### Windows 验证与交付
 
 Windows 原生分发测试要求固定 NTFS 卷。CI 通过 `OUCL_NATIVE_TEST_ROOT` 指定这组夹具的目录。当仓库位于 ReFS 时，夹具使用用户本地应用目录所在的固定 NTFS 卷。本地开发也可以设置这个变量。

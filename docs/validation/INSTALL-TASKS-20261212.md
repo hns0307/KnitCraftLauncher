@@ -11,7 +11,7 @@
 | [Windows x64 24.23.0](https://github.com/hns0307/KnitCraftLauncher/actions/runs/48923856576/job/150469409177) | 52.2 ms | 1 | 1 | 0 |
 | Linux x64 24.22.3 | 194.9 ms | 1 | 1 | 0 |
 
-同一提交 `37c0222` 的 Windows 工程检查 1,081 项通过、3 项跳过。Linux 的 `pnpm check` 861 项通过、223 项按平台或专用 worker 条件跳过。首次 Windows 运行时检查在精简版页面脚本中断，另行追踪控件加载时序及重跑结果。
+同一提交 `37c0222` 的 Windows 工程检查 1,081 项通过、3 项跳过。Linux 的 `pnpm check` 861 项通过、223 项按平台或专用 worker 条件跳过。首次 Windows 运行时检查在精简版页面脚本中断。调整控件等待逻辑后，[最终 Windows 运行时检查](https://github.com/hns0307/KnitCraftLauncher/actions/runs/48924406884/job/150471254295)通过。
 
 ## 恢复与玩家操作
 

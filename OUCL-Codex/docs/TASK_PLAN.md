@@ -18,7 +18,7 @@
 
 ### 当前授权范围（每次开发首先核对）
 
-2026-12-12 KnitCraftLauncher 开放 Issue 进入 G2。公开标准版的跨卷启动和存档实测已由 [PR #30](https://github.com/hns0307/KnitCraftLauncher/pull/30) 记录，受管 Java 和资源库链接另行补验。[PR #43](https://github.com/hns0307/KnitCraftLauncher/pull/43) 已通过 Windows 工程、运行时及依赖审计，关闭 #42。#40、#41 按[平台检查说明](DEVELOPMENT.md#linux-工程检查)验证夹具清理、覆盖率与 Electron 取图，保留 Windows 完整验收。其他事项按各自交付记录更新。
+2026-12-12 KnitCraftLauncher 开放 Issue 维护进入 G2。19 项中，#22、#25、#32–#42 已交付并关闭（`DONE`）。#23、#24、#26、#27、#28、#29 的受控检查已执行，实机验收缺少游戏、设备或授权条件（`BLOCKED`），按用户要求保留开放。[交付与验收记录](../../docs/validation/ISSUES-20261212.md)列出对应 PR、证据和解除条件。[平台检查说明](DEVELOPMENT.md#linux-工程检查)保留 Linux 与 Windows 的验证范围。
 
 2026-12-02 KnitCraftLauncher 安装前兼容性修复进入 G2。安装确认显示 Mojang 声明的 Java 要求和加载器状态，提供可用组合入口，主进程在受理新任务前拦截不受支持的 Java。验收覆盖原版 1.20.1／Java 17、26.1／Java 25、检查重试和切换版本。 [#1](https://github.com/hns0307/KnitCraftLauncher/issues/1) · [安装契约](../../docs/contracts/INSTANCE_INSTALLATION.md)
 
