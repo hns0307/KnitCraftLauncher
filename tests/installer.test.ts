@@ -8,6 +8,7 @@ import { StorageClient } from '../src/services/workers/storage-client.js';
 import { CatalogService } from '../src/services/catalog/service.js';
 import { InstallMetadataService } from '../src/services/catalog/install-metadata.js';
 import { InstallerService, restoreInstallMetadata } from '../src/services/install/installer.js';
+import { checkInstalledVanilla } from '../src/services/install/instance-integrity.js';
 import { LoaderInstallMetadataService } from '../src/services/loaders/install-metadata.js';
 import { parseLoaderProfile } from '../src/core/loaders/metadata.js';
 import type { MetadataReader } from '../src/services/catalog/transport.js';
@@ -157,6 +158,16 @@ test('actual installer commits vanilla 1.20.1 with Java 17 and reuses shared fil
       assert.equal((await restarted.task(rootId, accepted.taskId)).task.execution.state, 'completed');
       f.offline();
       const metadataReads = f.metadataRequests();
+      // Verify the first installation after a restart, with a second instance sharing its libraries and assets.
+      const hashes = new HashPool(entry, 1);
+      try {
+        const report = await checkInstalledVanilla(reopened, { rootId, instanceId, expectedRevision: record.revision },
+          hashes, new AbortController().signal);
+        const { plan } = restoreInstallMetadata(record.data);
+        assert.equal(report.checked, plan.artifacts.length + plan.views.length + 2);
+        assert.deepEqual(report.findings, []);
+        assert.equal(f.requests(), count);
+      } finally { await hashes.close(); }
       assert.deepEqual(await restarted.create(request(10), vanilla), accepted);
       assert.equal(f.metadataRequests(), metadataReads);
     } finally { await restarted.close(); await reopened.close(); }

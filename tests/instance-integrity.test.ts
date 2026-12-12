@@ -2,8 +2,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, link, lstat, mkdir, readFile, readdir, realpath, symlink, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { aliasAssetViews } from '../src/core/install/plan.js';
 import { isIntegrityReport } from '../src/shared/contracts/instance-integrity.js';
@@ -22,23 +21,19 @@ import { parseInstanceRecord } from '../src/services/storage/instance-records.js
 import { HashPool } from '../src/services/workers/hash-pool.js';
 import { StorageClient } from '../src/services/workers/storage-client.js';
 import { DEFAULT_DOWNLOAD_PREFERENCES } from '../src/shared/contracts/download-preferences.js';
+import { METADATA_ONLY_DIRECTORY, temporaryDirectory } from './helpers/installation.js';
+import { windowsInstallation } from './helpers/platform.js';
 
 const entry = new URL('../src/services/workers/entry.js', import.meta.url);
 const sha1 = (body: string) => createHash('sha1').update(body).digest('hex');
 const envelope = <T>(data: T) => ({ schemaVersion: 1 as const, revision: 1, data });
 const linkKind = process.platform === 'win32' ? 'junction' : 'dir';
 
-async function temporary(t: TestContext) {
-  const directory = await mkdtemp(path.join(tmpdir(), 'knit-integrity-'));
-  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 4 }));
-  return realpath(directory);
-}
-
 /** Install inert bytes with the production plan, object store, proof writer, projections and hash worker.
  * Only path translation is local to this fixture. The Windows smoke also runs the full registered query.
  */
 async function fixture(t: TestContext, missingAliases = 0) {
-  const directory = await temporary(t);
+  const directory = await realpath(await temporaryDirectory(t, 'knit-integrity-'));
   const rootId = randomUUID(), instanceId = randomUUID();
   const query = { rootId, instanceId, expectedRevision: 1 };
   const client = 'inert client', shared = 'inert library and resource';
@@ -54,7 +49,7 @@ async function fixture(t: TestContext, missingAliases = 0) {
   const summary = { rootId, instanceId, revision: 1, taskId: randomUUID(), displayName: 'Local fixture', state: 'ready' as const,
     mcVersionId: '1.20.1', isolation: 'on' as const };
   const initial = restoreInstallMetadata({ phase: 'prepared', summary: { ...summary, state: 'installing' }, metadata });
-  const template = instanceGameLayout(process.platform === 'win32' ? directory : 'C:\\fixture', summary, initial);
+  const template = instanceGameLayout(process.platform === 'win32' ? directory : METADATA_ONLY_DIRECTORY, summary, initial);
   const layout = { ...template, ...Object.fromEntries(Object.entries(template)
     .filter(([, value]) => typeof value === 'string' && value.startsWith(template.dataDirectory))
     .map(([key, value]) => [key, path.join(directory, ...path.win32.relative(template.dataDirectory, value).split('\\'))])) };
@@ -209,7 +204,7 @@ test('a large damaged projection counts every missing entry but returns only the
 });
 
 test('registered Windows inspection discards observations if a revision or game lease changes during the scan',
-  { skip: process.platform !== 'win32' && 'Registered instances require Windows volume paths. Portable tests exercise the scanner separately.' }, async t => {
+  windowsInstallation, async t => {
     const f = await fixture(t);
     const signal = new AbortController().signal;
     let reads = 0;
@@ -252,7 +247,7 @@ test('ownership, active sessions and foreign leases fail closed before scanning 
 });
 
 test('a read-only worker pins relocation without creating the writable runtime and releases it on failure', async t => {
-  const directory = await temporary(t);
+  const directory = await realpath(await temporaryDirectory(t, 'knit-integrity-store-'));
   const storage = await StorageClient.open(entry, directory);
   try {
     const artifacts = new InstallArtifacts(storage, entry, () => DEFAULT_DOWNLOAD_PREFERENCES, async () => { throw new Error('no transfer'); });
