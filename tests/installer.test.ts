@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, realpath, writeFile, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { crc32 } from 'node:zlib';
 import { StorageClient } from '../src/services/workers/storage-client.js';
@@ -264,6 +264,63 @@ test('cancelled install stays unready, joins transfers and a new retry can reuse
     assert.equal((await finished(f.service, retry.taskId)).task.execution.state, 'completed');
   } finally { await f.close(); }
 });
+
+for (const order of ['cancel-first', 'commit-first'] as const) {
+  test(`vanilla final JSON write and cancellation are ordered: ${order}`, windowsInstallation, async t => {
+    const f = await fixture(t, 'fabric', '1.20.1');
+    const adapter = new InstallerAdapter(f.service, f.storage);
+    const dispatch = adapter.dispatcher(1, () => {});
+    const vanilla = { ...input, mcVersionId: '1.20.1' };
+    try {
+      const sample = await open(path.join(f.root, 'sample'), 'wx');
+      const prototype = Object.getPrototypeOf(sample) as Pick<FileHandle, 'writeFile'>;
+      const write = prototype.writeFile; await sample.close();
+      let observed = false;
+      // Hold the real version JSON write (verifying) or instance JSON write (committing)
+      // until the IPC control operation finishes. No timer or simulated task transitions.
+      t.mock.method(prototype, 'writeFile', async function (this: FileHandle, ...args: Parameters<FileHandle['writeFile']>) {
+        await write.apply(this, args);
+        const body = args[0];
+        if (observed || typeof body !== 'string' || !(order === 'cancel-first'
+          ? body.includes('"mainClass":"net.minecraft.client.main.Main"') && body.startsWith('{"id":')
+          : body.includes('"phase":"ready"'))) return;
+        const { taskId } = (await f.service.list(rootId))[0]!;
+        const { snapshot } = await dispatch('tasks:get', { taskId }, request(301));
+        assert.equal(snapshot.state, order === 'cancel-first' ? 'verifying' : 'committing');
+        const cancellation = dispatch('tasks:control', { taskId, action: 'cancel' }, request(302));
+        if (order === 'cancel-first') assert.deepEqual(await cancellation, { taskId, accepted: true, state: 'cancelling' });
+        else await assert.rejects(cancellation, { code: 'CANCEL_TOO_LATE' });
+        observed = true;
+      });
+      const { taskId } = await f.service.create(request(300), vanilla);
+      const result = await finished(f.service, taskId);
+      assert.ok(observed);
+      const state = order === 'cancel-first' ? 'cancelled' : 'ready';
+      const taskState = order === 'cancel-first' ? 'cancelled' : 'completed';
+      assert.equal(result.task.execution.state, taskState);
+      assert.equal(result.instance?.state, state); assert.ok(result.instance);
+      const { instanceId } = result.instance;
+      assert.equal((await f.storage.readInstance(instanceId))?.data.phase, state);
+      const manifest = path.join(f.dataDirectory, 'roots', rootId, '.minecraft', 'versions', instanceId, 'oucl.instance.json');
+      if (order === 'cancel-first') await assert.rejects(readFile(manifest), { code: 'ENOENT' });
+      else assert.ok(await readFile(manifest));
+      await f.service.close(); await f.storage.close();
+      const reopened = await StorageClient.open(entry, f.metadataDirectory);
+      const restarted = f.createService(reopened);
+      try {
+        await restarted.initialize();
+        const saved = await restarted.task(rootId, taskId);
+        assert.equal(saved.task.execution.state, taskState); assert.equal(saved.instance?.state, state);
+        assert.equal((await reopened.readInstance(instanceId))?.data.phase, state);
+        if (order === 'cancel-first') {
+          const retry = await restarted.create(request(303), vanilla);
+          assert.notEqual(retry.taskId, taskId);
+          assert.equal((await finished(restarted, retry.taskId)).task.execution.state, 'completed');
+        }
+      } finally { await restarted.close(); await reopened.close(); }
+    } finally { adapter.close(); await f.close(); }
+  });
+}
 
 test('unknown existing shared entries are preserved and leave a recovery state rather than ready', windowsInstallation, async t => {
   const f = await fixture(t);

@@ -337,6 +337,7 @@ export const MESSAGES = {
   stageFailed: '安装失败，可以重新安装以复用下载缓存。',
   stageCancelled: '已取消',
   stageRecovery: '需要恢复，请保留文件并检查目录状态。',
+  taskCancelTooLate: '任务已进入提交阶段，无法再取消。',
   stageQueued: '等待处理',
   launchTaskPending: '正在处理启动请求', launchTaskDone: '启动请求完成', launchTaskFailed: '启动请求失败',
   stopTaskPending: '正在处理结束请求', stopTaskDone: '结束请求完成', stopTaskFailed: '结束请求失败',

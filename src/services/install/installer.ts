@@ -477,8 +477,15 @@ export class InstallerService {
               metadataSha1: prepared.metadataSha1ByVersion[version.jarVersionId], document: JSON.parse(prepared.versionDocuments[version.jarVersionId]!) as unknown }
           });
         }
-        if (pack) { await pack.publish(directories.layout.gameDirectory, live.controller.signal); check(); }
-        await this.event(live, { kind: 'verified' }); live.stage = 'committing';
+        if (pack) { check(); await pack.publish(directories.layout.gameDirectory, live.controller.signal); check(); }
+        await this.event(live, { kind: 'verified' });
+        // Cancellation and verification share the change queue. A late verified event is
+        // deliberately ignored by the task machine and grants no permission to publish.
+        check();
+        if (live.task.execution.state !== 'committing') {
+          throw new InstallerError(live.task.execution.state === 'cancelling' ? 'CANCELLED' : 'NEEDS_RECOVERY');
+        }
+        live.stage = 'committing';
         const ready: InstanceRecord = { ...record, phase: 'ready', summary: { ...record.summary, state: 'ready', revision: record.summary.revision + 1 } };
         await writeDerivedJson(directories.layout.instanceJson, { schemaVersion: 1, revision: ready.summary.revision, data: ready });
         record = await this.save(record, 'ready'); await this.event(live, { kind: 'committed' }); live.stage = 'completed';
@@ -492,7 +499,7 @@ export class InstallerService {
         && diagnosticCodes.includes(error.code) ? error.code : 'INSTALL_FAILED';
       console.warn(JSON.stringify({ level: 'warn', event: 'instance-install-failed', stage: live.stage, code: diagnostic }));
       await live.progressWrite?.catch(() => {}); await live.changes;
-      const cancelled = !live.failure && hasCode(error, 'CANCELLED');
+      const cancelled = !live.failure && (hasCode(error, 'CANCELLED') || live.task.execution.state === 'cancelling');
       try {
         if (hasCode(error, 'NEEDS_RECOVERY') || live.failure) {
           record = await this.save(record, 'needsRecovery'); await this.change(live, current => controlTask(current, 'interrupted').execution);

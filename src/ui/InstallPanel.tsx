@@ -72,7 +72,7 @@ export function InstallTask({ initial, onSettled }: { initial: TaskSnapshot; onS
   async function cancel(): Promise<void> {
     if (!window.oucl || cancelling) return; setCancelling(true); setError(undefined);
     try { const result = await window.oucl.controlTask(snapshot.taskId, 'cancel');
-      if (!result.ok) { setError(result.error.messageKey); setCancelling(false); }
+      if (!result.ok) { setError(result.error.code === 'CANCEL_TOO_LATE' ? 'taskCancelTooLate' : result.error.messageKey); setCancelling(false); }
     } catch { setError('unavailable'); setCancelling(false); }
   }
   return <article className="install-task" data-task-id={snapshot.taskId} data-task-state={snapshot.state}>
