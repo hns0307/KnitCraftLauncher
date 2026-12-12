@@ -5,13 +5,14 @@ import type { ObjectRef } from '../objects/store.js';
 import { ResourceContractError } from '../../shared/contracts/resources.js';
 import type { ResourceRecord } from '../storage/resources.js';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import path from 'node:path';
 import { release } from 'node:os';
 import { resolveClientVersion } from '../../core/version/resolve.js';
 import { parseAssetIndex } from '../../core/install/assets.js';
 import { aliasAssetViews, assetIndexAlias, planVanillaInstall } from '../../core/install/plan.js';
-import { applyWorkerEvent, controlTask } from '../../core/task/machine.js';
+import { applyWorkerEvent, controlTask, createExecution } from '../../core/task/machine.js';
 import type { Execution, WorkerEvent } from '../../core/task/machine.js';
 import { TASK_PAGE_SIZE } from '../storage/tasks.js';
 import type { StoredTask } from '../storage/tasks.js';
@@ -32,7 +33,8 @@ import { InstallArtifacts } from './artifacts.js';
 import type { InstallRuntime } from './artifacts.js';
 import { InstallerError } from './installer-error.js';
 export { InstallerError } from './installer-error.js';
-import { UUID_PATTERN } from '../../shared/contracts/handshake.js';
+import { installIdentity, reconcileInactiveInstall, reconcileInstallIndex } from './reservations.js';
+export { installIdentity } from './reservations.js';
 import { verifyLaunchInputs } from './launch-inputs.js';
 import type { JavaPackage } from '../java/runtime.js';
 import type { InstanceV2Summary } from '../../shared/contracts/instances-v2.js';
@@ -65,13 +67,6 @@ interface InstallTaskView { task: StoredTask; stage: string; instance?: Instance
 interface LiveInstall { task: StoredTask; stage: string; controller: AbortController; done: Promise<void>; changes: Promise<void>; progress?: InstallDownloadProgress; progressWrite?: Promise<void>; failure?: unknown }
 function isInstallerMetadata(value: PreparedInstallMetadata | PreparedLoaderMetadata | PreparedInstallerMetadata): value is PreparedInstallerMetadata {
   return 'loader' in value && (value.loader.kind === 'forge' || value.loader.kind === 'neoforge');
-}
-
-/** Stable, separate internal UUIDs bind one instance and its consumers to a durable task identity. */
-export function installIdentity(namespace: string, name: string): string {
-  if (!UUID_PATTERN.test(namespace)) throw new InstallerError('NEEDS_RECOVERY');
-  const hash = createHash('sha1').update(Buffer.from(namespace.replaceAll('-', ''), 'hex')).update(name).digest(); hash[6] = (hash[6]! & 15) | 80; hash[8] = (hash[8]! & 63) | 128;
-  const hex = hash.subarray(0, 16).toString('hex'); return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 /** Reconstructs the pinned plan from exact original documents, not transient renderer state. */
@@ -168,6 +163,7 @@ export class InstallerService {
   private index(summary: InstanceSummary): Promise<void> {
     const update = this.indexTail.then(async () => {
       const stored = await this.storage.readInstances(); const items = stored?.data.items ?? [];
+      if (isDeepStrictEqual(items.find(item => item.instanceId === summary.instanceId), summary)) return;
       const others = items.filter(item => item.instanceId !== summary.instanceId);
       await this.storage.writeInstances(stored?.revision ?? 0, { items: [...others, summary] });
     });
@@ -275,7 +271,8 @@ export class InstallerService {
         || summary.displayName !== input.displayName || input.isolation !== 'inherit' && summary.isolation !== input.isolation
         || input.loader === undefined !== (old.data.loader?.kind === 'vanilla')
         || input.loader !== undefined && (old.data.loader?.kind !== input.loader.kind || old.data.loader.version !== input.loader.version)) throw new InstallerError('NEEDS_RECOVERY');
-      await this.index(summary); return { taskId: task.taskId };
+      await this.index(await reconcileInactiveInstall(this.storage, old.data, task));
+      return { taskId: task.taskId };
     }
     const index = await this.storage.readInstances();
     if (index?.data.items.some(item => item.rootId === input.rootId && !['failed', 'cancelled'].includes(item.state) && item.displayName.toLowerCase() === input.displayName.toLowerCase())) {
@@ -286,8 +283,16 @@ export class InstallerService {
       }
       throw new InstallerError('NAME_CONFLICT');
     }
+    if (!isDeepStrictEqual(task.execution, createExecution())) throw new InstallerError('NEEDS_RECOVERY');
     const record: InstanceRecord = { formatVersion: 2, loader: input.loader ?? { kind: 'vanilla' }, summary: { ...seed, instanceId, taskId: task.taskId }, phase: 'reserved' };
-    await this.storage.writeInstance(instanceId, 0, record); await this.index(record.summary);
+    await this.storage.writeInstance(instanceId, 0, record);
+    try { await this.index(record.summary); }
+    catch (error) {
+      // The writer may have committed the index before the reply was lost. No
+      // executor has been registered yet, and the admission queue excludes retries.
+      await this.index(await reconcileInactiveInstall(this.storage, record, task));
+      throw error;
+    }
     const live: LiveInstall = { task, stage: 'metadata', controller: new AbortController(), done: Promise.resolve(), changes: Promise.resolve() };
     this.live.set(task.taskId, live);
     live.done = this.perform(record, live, runtime, pack).finally(() => { this.live.delete(task.taskId); });
@@ -305,16 +310,13 @@ export class InstallerService {
     return this.change(live, current => applyWorkerEvent(current, { ...event, attempt: current.attempt, sequence: current.lastSequence + 1 } as WorkerEvent).execution);
   }
   /** Reconciles summary mirrors conservatively after repository recovery; it never steals a stale store owner. */
-  async initialize(): Promise<void> {
-    const stored = await this.storage.readInstances();
-    for (const summary of stored?.data.items ?? []) {
-      const record = (await this.storage.readInstance(summary.instanceId))?.data;
-      if (!record || record.summary.rootId !== summary.rootId || record.summary.taskId !== summary.taskId) throw new InstallerError('NEEDS_RECOVERY');
-      const task = await this.storage.get(summary.rootId, summary.taskId);
-      if (record.phase === 'ready' && task?.execution.state === 'completed') await this.index(record.summary);
-      else if (record.summary.state === 'installing' || task?.execution.state === 'needsRecovery') await this.save(record, 'needsRecovery');
-      else await this.index(record.summary);
-    }
+  initialize(): Promise<void> {
+    const operation = this.admissionTail.then(async () => {
+      if (this.closed || this.live.size) throw new InstallerError('INSTALL_FAILED');
+      await reconcileInstallIndex(this.storage);
+    });
+    this.admissionTail = operation.catch(() => {});
+    return operation;
   }
   /** Lists persisted summaries; unfinished installs never become ready merely because download bytes exist. */
   async list(rootId: string): Promise<InstanceSummary[]> { return (await this.storage.readInstances())?.data.items.filter(item => item.rootId === rootId) ?? []; }

@@ -6,6 +6,10 @@ InstanceRecord包含summary、phase及按阶段出现的metadata/objects/receipt
 
 InstallerService.create先以稳定应用root归属受理requestId，内容不一致拒绝，taskId派生独立UUIDv5实例身份与逐制品consumer身份；显示名不入路径。同名进行中/ready实例冲突；failed/cancelled可用新requestId新建重试并复用缓存。任务和实例记录落盘后进入制品下载和文件落地流程，最终以任务状态确认安装结果。
 
+安装执行器必须先持久化首次启动，才能准备元数据或写游戏文件。索引写入失败、原请求再次提交或启动时发现没有执行器的保留记录，主进程核对任务、实例及所属游戏库。仅当任务仍处于未经修改的初始状态，实例身份与任务派生结果相符，且保留记录无元数据、对象和写入凭据时，才将未启动的安装记为已取消。这也覆盖旧版本已标为待恢复的空保留记录。原请求号只返回原任务，新请求号可复用名称。证据不足的中断任务与实例保留为 `needsRecovery`，任务中心提示玩家保留原文件并检查游戏库，不会自动重放安装。
+
+初始化在接纳队列中串行执行。它读取一次实例索引，按原顺序核对独立记录和任务，所有摘要一致时不写入。确有变化时仅以读取时的索引修订号做一次 CAS 写入。归属不一致或修订冲突时不覆盖索引。单个任务或实例的恢复已落盘而索引未更新时，下一次初始化可继续核对。
+
 新请求受理前使用 `catalog.v1` 安装要求查询核对 Minecraft 所需的 Java。启动器支持 Java 8、17、21，超出时返回 `JAVA_INCOMPATIBLE`，拦截点位于任务落盘前。已有回执优先复用，原请求的重试可离线读取。准备阶段根据实际解析出的官方描述符再次核对 Java，然后读取资源索引并构建制品计划。
 
 阶段：reserved→prepared（固定原文）→downloaded（完整对象引用）→materializing（全路径冲突预检后的意图与分批receipt）→ready。下载允许并行共享，文件落地按根串行。assets/libraries用固定store/views/root路径投影、受控目录junction；目录链接不可用时使用普通目录，文件链接权限不足明确复制。祖先jar使用隐藏受管依赖目录，不制造伪子jar。原版描述与私有natives派生准备，最后原子写本地oucl.instance.json，再写应用实例JSON与索引ready，最后任务completed。

@@ -338,6 +338,7 @@ export const MESSAGES = {
   stageCancelled: '已取消',
   stageRecovery: '需要恢复，请保留文件并检查目录状态。',
   taskCancelTooLate: '任务已进入提交阶段，无法再取消。',
+  installRecoveryAdvice: '无法确认上次安装进度。请保留原实例，检查游戏库目录是否可用，然后重启启动器。若仍需安装，请使用新名称创建隔离实例。',
   stageQueued: '等待处理',
   launchTaskPending: '正在处理启动请求', launchTaskDone: '启动请求完成', launchTaskFailed: '启动请求失败',
   stopTaskPending: '正在处理结束请求', stopTaskDone: '结束请求完成', stopTaskFailed: '结束请求失败',
