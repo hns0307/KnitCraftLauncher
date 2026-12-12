@@ -115,7 +115,9 @@ async function fixture(t: TestContext, loaderKind: MetadataLoaderKind = 'fabric'
     close };
 }
 async function finished(service: InstallerService, taskId: string) {
-  const deadline = Date.now() + 15000;
+  // Full Windows coverage jobs run multiple filesystem-heavy suites concurrently.
+  // This watchdog only bounds fixture teardown. IPC deadlines are tested separately.
+  const deadline = Date.now() + 45000;
   while (Date.now() < deadline) {
     const result = await service.task(rootId, taskId);
     if (['completed', 'failed', 'cancelled', 'needsRecovery'].includes(result.task.execution.state)) return result;
@@ -523,13 +525,12 @@ test('prepared launch final verification succeeds with every materialization and
   } finally { await hashes.close(); await f.close(); }
 });
 
-test('an interrupted website pack keeps its cancelled task and retries in a new isolated instance offline', async t => {
+test('an interrupted website pack keeps its cancelled task and retries in a new isolated instance offline', { ...windowsInstallation, timeout: 90000 }, async t => {
   const { WebImports } = await import('../src/services/web/imports.js');
   const { webPackImports } = await import('../src/services/web/pack-imports.js');
   const { inspectWebFile } = await import('../src/services/web/classify.js');
   const { modZip } = await import('./fixtures/mod-zip.js');
-  const f = await fixture('fabric', '1.20.1', '0.16.14');
-  t.after(f.close);
+  const f = await fixture(t, 'fabric', '1.20.1', '0.16.14');
   const filename = 'website.mrpack';
   const file = path.join(f.root, filename);
   const archive = modZip([['modrinth.index.json', JSON.stringify({ formatVersion: 1, game: 'minecraft',
