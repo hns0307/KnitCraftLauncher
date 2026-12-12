@@ -18,6 +18,8 @@
 
 - JavaRuntimeService仅在主进程由LaunchService调用，无新渲染IPC。先验证实例与依赖，再根据已批准版本元数据的javaMajor准备8/17/21；不自动扩大到16、25或加载器兼容矩阵。
 - 优先实测已登记的匹配Java，包括手动选择项；其次检查JAVA_HOME/JDK_HOME、Program Files内Java/Adoptium/Microsoft与官方启动器runtime常见位置。搜索有界，不遍历全盘，不修改系统PATH或注册表。
+- 游戏库搬迁后，若上述候选都不可用，先从同一主版本的旧登记提取 `runtimes/java/<manifest-sha1>/bin/java.exe` 中的摘要，只检查当前游戏库的对应包。逐文件复算大小、SHA1、SHA256，验证原对象、`mojang-runtime` 来源和可执行文件、DLL、JAR、模块文件的已提交下载记录。拒绝链接、未受信文件、检查期间发生的变化和超限内容，不枚举其他运行时目录。缺少下载记录时，须通过下述官方清单再次验证。禁止下载时保持原登记。
+- 新位置通过 Java 探针并与原主版本、完整版本和发行商一致后，按现有配置快照登记并选用新路径。保留旧登记和外部 Java 的原路径，不原地改写其他条目。
 - 缺少时读取固定Mojang java-runtime索引，分别选择jre-legacy/java-runtime-gamma/java-runtime-delta；manifest URL含其SHA1，实际响应摘要匹配后解析。只接受Windows普通目录/文件，拒绝链接、路径越界、大小写别名和文件/目录冲突。
 - 文件通过既有DownloadCoordinator、续传库、HashPool和对象仓库下载，新增兼容来源类型`mojang-runtime`，不改变旧记录格式。每个文件按官方大小/SHA1验证，复制到独立暂存树，全部完成才rename至`<游戏数据根>/runtimes/java/<manifest-sha1>`；已有目标逐文件验证，损坏时保守拒绝，不原地修补。
 - JVM实际运行检查版本/架构，匹配后复用现有launch-profiles JSON登记，再执行原有启动流程；取消/失败不登记未完成Java。正常重开优先使用已登记Java，无需再次读取下载索引。游戏运行时不替换JVM。

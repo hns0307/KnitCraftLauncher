@@ -128,6 +128,12 @@ export class InstallerService {
     return this.artifacts.prepareJava(pack, consumerId, signal);
   }
 
+  /** Shares the same offline verification as the bundled Java plugin. */
+  findMovedJava(manifestSha1: string, signal: AbortSignal): Promise<string | undefined> {
+    if (this.closed) return Promise.reject(new InstallerError('INSTALL_FAILED'));
+    return this.artifacts.findMovedJava(manifestSha1, signal);
+  }
+
   /** Shares the single object-store owner and bounded coordinator with resource downloads. */
   async transferResource(spec: DownloadSpec, taskId: string, options: TransferOptions): Promise<ObjectRef> {
     const runtime = await this.resources();

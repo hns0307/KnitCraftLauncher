@@ -108,8 +108,8 @@ export class ObjectStore {
       return file;
     });
   }
-  private async verify(file: string, expected: ExpectedArtifact, digest?: string): Promise<HashResult> {
-    const bytes = await this.hasher.hash(file, { maximumBytes: 64 * 1024 ** 3 });
+  private async verify(file: string, expected: ExpectedArtifact, digest?: string, options: HashOptions = { maximumBytes: 64 * 1024 ** 3 }): Promise<HashResult> {
+    const bytes = await this.hasher.hash(file, options);
     await this.lease.verify();
     const result = verifyArtifact(expected, bytes);
     if (!result.ok) throw new ObjectError('HASH_MISMATCH');
@@ -117,7 +117,7 @@ export class ObjectStore {
     return bytes;
   }
   /** Uses hints only after verifying their exact provenance sidecar and actual object bytes. */
-  lookup(expected: ExpectedArtifact, anchor: TrustAnchor): Promise<ObjectRef | undefined> {
+  lookup(expected: ExpectedArtifact, anchor: TrustAnchor, options?: HashOptions): Promise<ObjectRef | undefined> {
     return this.serial(async () => {
       const facts = definition(expected, anchor); const key = sourceKey(facts.expected, facts.anchor);
       const found = await this.index.lookup(key);
@@ -125,7 +125,7 @@ export class ObjectStore {
       const proof = await readObjectProof(this.root, found.digest, key);
       if (!proof) return undefined;
       if (proof.expected.size !== found.size || found.size !== facts.expected.size) throw new ObjectError('NEEDS_RECOVERY');
-      await this.verify(storedObjectFile(this.root, found.digest), facts.expected, found.digest);
+      await this.verify(storedObjectFile(this.root, found.digest), facts.expected, found.digest, options);
       return { ...found, sourceKey: key };
     });
   }

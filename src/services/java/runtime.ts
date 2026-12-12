@@ -15,7 +15,10 @@ export const JAVA_INDEX = 'https://piston-meta.mojang.com/v1/products/java-runti
 const COMPONENTS = { 8: 'jre-legacy', 17: 'java-runtime-gamma', 21: 'java-runtime-delta' } as const;
 export interface JavaFile { relative: string; spec: DownloadSpec }
 export interface JavaPackage { digest: string; files: JavaFile[] }
-export interface JavaArtifacts { prepareJava(pack: JavaPackage, consumerId: string, signal: AbortSignal): Promise<string> }
+export interface JavaArtifacts {
+  prepareJava(pack: JavaPackage, consumerId: string, signal: AbortSignal): Promise<string>;
+  findMovedJava?(manifestSha1: string, signal: AbortSignal): Promise<string | undefined>;
+}
 export class JavaRuntimeError extends Error {
   readonly category = 'system';
   constructor(readonly code: 'JAVA_INCOMPATIBLE' | 'CANCELLED' | 'NEEDS_RECOVERY' = 'JAVA_INCOMPATIBLE') { super(code); }
@@ -67,7 +70,8 @@ export class JavaRuntimeService {
     const check = (): void => { if (signal.aborted) throw new JavaRuntimeError('CANCELLED'); }; check();
     if (!isSupportedJavaMajor(major)) throw new JavaRuntimeError();
     const saved = await this.profiles.list();
-    const candidates = registeredJavaCandidates(saved, major).map(java => java.executable);
+    const registeredCandidates = registeredJavaCandidates(saved, major);
+    const candidates = registeredCandidates.map(java => java.executable);
     const env = this.environment;
     for (const key of ['JAVA_HOME', 'JDK_HOME']) if (env[key]) candidates.push(path.join(env[key]!, 'bin/java.exe'));
     for (const base of [env.ProgramFiles && path.join(env.ProgramFiles, 'Java'), env.ProgramFiles && path.join(env.ProgramFiles, 'Eclipse Adoptium'),
@@ -88,6 +92,29 @@ export class JavaRuntimeService {
       if (measured?.major === major) {
         check(); const registered = await this.profiles.registerJava(executable, signal, saved); check();
         if (registered.version !== measured.version || registered.major !== measured.major) throw new JavaRuntimeError();
+        return registered;
+      }
+    }
+    // Resolve only a previously registered managed package. Never probe executables
+    // discovered by enumerating a relocated library or rewriting an external JDK path.
+    if (this.artifacts.findMovedJava) {
+      const checked = new Set<string>();
+      for (const previous of registeredCandidates) {
+        check();
+        const digest = /[\\/]runtimes[\\/]java[\\/]([a-f0-9]{40})[\\/]bin[\\/]java\.exe$/i.exec(previous.executable)?.[1]?.toLowerCase();
+        if (!digest || checked.has(digest)) continue;
+        checked.add(digest);
+        const executable = await this.artifacts.findMovedJava(digest, signal);
+        check();
+        if (!executable || executable.toLowerCase() === previous.executable.toLowerCase()) continue;
+        const measured = await this.probe.probe(executable, { signal, timeoutMs: JAVA_PROBE_TIMEOUT_MS });
+        check();
+        if (measured.executable !== executable || measured.major !== major || measured.version !== previous.version
+          || measured.vendor !== previous.vendor) throw new JavaRuntimeError('NEEDS_RECOVERY');
+        const registered = await this.profiles.registerJava(executable, signal, saved, previous);
+        check();
+        if (registered.executable !== executable || registered.major !== major || registered.version !== measured.version
+          || registered.vendor !== measured.vendor) throw new JavaRuntimeError('NEEDS_RECOVERY');
         return registered;
       }
     }
