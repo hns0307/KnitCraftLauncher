@@ -1,0 +1,289 @@
+{
+  "startedAt": "2026-12-12T03:24:23.145Z",
+  "finishedAt": "2026-12-12T03:24:26.890Z",
+  "runtime": "v24.22.3",
+  "platform": "linux",
+  "scope": "Public metadata via HTTPS GET only. No JAR or Mod fetched, executed or verified. No game launched.",
+  "manifest": "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+  "minecraft": [
+    {
+      "minecraftVersion": "1.20.1",
+      "releaseType": "release",
+      "releasedAt": "2023-06-12T13:25:51.000Z",
+      "descriptor": "https://piston-meta.mojang.com/v1/packages/da2429a8f122eb71e48cf7f70a996536fba55088/1.20.1.json",
+      "sha1Matched": true,
+      "javaVersion": {
+        "component": "java-runtime-gamma",
+        "majorVersion": 17
+      }
+    },
+    {
+      "minecraftVersion": "1.21.1",
+      "releaseType": "release",
+      "releasedAt": "2024-08-08T12:24:45.000Z",
+      "descriptor": "https://piston-meta.mojang.com/v1/packages/c3450e3aea95635510c29b470bb2b720023876e5/1.21.1.json",
+      "sha1Matched": true,
+      "javaVersion": {
+        "component": "java-runtime-delta",
+        "majorVersion": 21
+      }
+    }
+  ],
+  "loaders": [
+    {
+      "kind": "fabric",
+      "minecraftVersion": "1.20.1",
+      "loaderVersion": "0.16.14",
+      "javaMajor": 17,
+      "catalog": "https://meta.fabricmc.net/v2/versions/loader/1.20.1",
+      "matched": true,
+      "parsedCandidates": 255,
+      "stableByLauncherRules": false,
+      "preferredLoaderVersion": "0.20.1",
+      "loaderCoordinate": "net.fabricmc:fabric-loader:0.16.14",
+      "intermediaryCoordinate": "net.fabricmc:intermediary:1.20.1",
+      "upstreamStableField": false,
+      "preferredStableField": true,
+      "profile": {
+        "url": "https://meta.fabricmc.net/v2/versions/loader/1.20.1/0.16.14/profile/json",
+        "id": "fabric-loader-0.16.14-1.20.1",
+        "inheritsFrom": "1.20.1",
+        "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+        "libraryCount": 8
+      },
+      "loaderChecksum": {
+        "checksumUrl": "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.16.14/fabric-loader-0.16.14.jar.sha1",
+        "declaredSha1": "05778d47f536bf2c63ed2abc1a56f5a1c129e34a"
+      },
+      "preferredProfile": {
+        "url": "https://meta.fabricmc.net/v2/versions/loader/1.20.1/0.20.1/profile/json",
+        "id": "fabric-loader-0.20.1-1.20.1",
+        "inheritsFrom": "1.20.1"
+      }
+    },
+    {
+      "kind": "quilt",
+      "minecraftVersion": "1.20.1",
+      "loaderVersion": "0.29.2",
+      "javaMajor": 17,
+      "catalog": "https://meta.quiltmc.org/v3/versions/loader/1.20.1",
+      "matched": true,
+      "parsedCandidates": 310,
+      "stableByLauncherRules": true,
+      "preferredLoaderVersion": "0.29.2",
+      "loaderCoordinate": "org.quiltmc:quilt-loader:0.29.2",
+      "intermediaryCoordinate": "net.fabricmc:intermediary:1.20.1",
+      "upstreamStableField": null,
+      "preferredStableField": null,
+      "profile": {
+        "url": "https://meta.quiltmc.org/v3/versions/loader/1.20.1/0.29.2/profile/json",
+        "id": "quilt-loader-0.29.2-1.20.1",
+        "inheritsFrom": "1.20.1",
+        "mainClass": "org.quiltmc.loader.impl.launch.knot.KnotClient",
+        "libraryCount": 11
+      },
+      "loaderChecksum": {
+        "checksumUrl": "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-loader/0.29.2/quilt-loader-0.29.2.jar.sha1",
+        "declaredSha1": "517e5a696ba6ff779e09821b1799c989779b4219"
+      }
+    },
+    {
+      "kind": "forge",
+      "minecraftVersion": "1.20.1",
+      "loaderVersion": "47.4.28",
+      "javaMajor": 17,
+      "catalog": "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json",
+      "matched": true,
+      "parsedCandidates": 2,
+      "stableByLauncherRules": true,
+      "preferredLoaderVersion": "47.4.28",
+      "promos": {
+        "recommended": "47.4.28",
+        "latest": "47.4.29"
+      },
+      "installerChecksum": {
+        "checksumUrl": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.28/forge-1.20.1-47.4.28-installer.jar.sha1",
+        "declaredSha1": "585dd6071897becaed3b09bff4c3d9559e0cbc75"
+      }
+    },
+    {
+      "kind": "neoforge",
+      "minecraftVersion": "1.21.1",
+      "loaderVersion": "21.1.265",
+      "javaMajor": 21,
+      "catalog": "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge",
+      "matched": true,
+      "parsedCandidates": 263,
+      "stableByLauncherRules": true,
+      "preferredLoaderVersion": "21.1.265",
+      "isSnapshot": false,
+      "installerChecksum": {
+        "checksumUrl": "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.265/neoforge-21.1.265-installer.jar.sha1",
+        "declaredSha1": "25ce1d35d619ccfd3080076fa5758c18e11a9778"
+      }
+    }
+  ],
+  "requests": [
+    {
+      "url": "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+      "method": "GET",
+      "observedAt": "2026-12-12T03:24:23.147Z",
+      "status": 200,
+      "contentType": "application/json",
+      "lastModified": "Thu, 10 Dec 2026 12:59:05 GMT",
+      "responseDate": "Sat, 12 Dec 2026 03:24:23 GMT",
+      "bytes": 281855,
+      "sha256": "84566a7f1377b4ae73168b03261aa197e4b4aaea3c67d33a01118d1b5c155679"
+    },
+    {
+      "url": "https://piston-meta.mojang.com/v1/packages/da2429a8f122eb71e48cf7f70a996536fba55088/1.20.1.json",
+      "method": "GET",
+      "observedAt": "2026-12-12T03:24:23.515Z",
+      "status": 200,
+      "contentType": "application/json",
+      "lastModified": "Thu, 10 Dec 2026 12:05:56 GMT",
+      "responseDate": "Sat, 12 Dec 2026 03:24:23 GMT",
+      "bytes": 35038,
+      "sha256": "38b9d056dcfde60030f4cfebf168b76e1ad873366fdb03b715bb94ae0bb2fb1d",
+      "sha1": "da2429a8f122eb71e48cf7f70a996536fba55088",
+      "manifestSha1": "da2429a8f122eb71e48cf7f70a996536fba55088"
+    },
+    {
+      "url": "https://piston-meta.mojang.com/v1/packages/c3450e3aea95635510c29b470bb2b720023876e5/1.21.1.json",
+      "method": "GET",
+      "observedAt": "2026-12-12T03:24:23.690Z",
+      "status": 200,
+      "contentType": "application/json",
+      "lastModified": "Thu, 10 Dec 2026 12:05:20 GMT",
+      "responseDate": "Sat, 12 Dec 2026 03:24:23 GMT",
+      "bytes": 38472,
+      "sha256": "c777c905e70200bf7320364d9478b6c069c5599c348cbb22498b9d79e7f2faab",
+      "sha1": "c3450e3aea95635510c29b470bb2b720023876e5",
+      "manifestSha1": "c3450e3aea95635510c29b470bb2b720023876e5"
+    },
+    {
+      "url": "https://meta.fabricmc.net/v2/versions/loader/1.20.1",
+      "method": "GET",
+      "observedAt": "2026-12-12T03:24:23.873Z",
+      "status": 200,
+      "contentType": "application/json",
+      "lastModified": "Sat, 12 Dec 2026 03:24:24 GMT",
+      "responseDate": "Sat, 12 Dec 2026 03:24:24 GMT",
+      "bytes": 598926,
+      "sha256": "0ee82f2b0f530af31fd5090cc6b340c48a7362fa9671ebc8ef6707a5b7a211f8"
+    },
+    {
+      "url": "https://meta.fabricmc.net/v2/versions/loader/1.20.1/0.16.14/profile/json",
+      "method": "GET",
+      "observedAt": "2026-12-12T03:24:24.389Z",
+      "status": 200,
+      "contentType": "application/json",
+      "lastModified": "Fri, 11 Dec 2026 12:11:32 GMT",
+      "responseDate": "Sat, 12 Dec 2026 03:24:24 GMT",
+      "bytes": 2909,
+      "sha256": "99ad94f59f3f3514040bd5d4af2838972ec2998d84535c57b309ed02d10b43fd"
+    },
+    {
+      "url": "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.16.14/fabric-loader-0.16.14.jar.sha1",
+      "method": "GET",
+      "observedAt": "2026-12-12T03:24:24.508Z",
+      "status": 200,
+      "contentType": "application/octet-stream",
+      "lastModified": "Wed, 16 Apr 2025 17:38:40 GMT",
+      "responseDate": "Sat, 12 Dec 2026 03:24:24 GMT",
+      "bytes": 40,
+      "sha256": "a6c7f67fcfe8650fae122f5e8ef060d32a0e59b87ce16f6b3862df1dce8fc8c3",
+      "declaredSha1": "05778d47f536bf2c63ed2abc1a56f5a1c129e34a"
+    },
+    {
+      "url": "https://meta.fabricmc.net/v2/versions/loader/1.20.1/0.20.1/profile/json",
+      "method": "GET",
+      "observedAt": "2026-12-12T03:24:24.683Z",
+      "status": 200,
+      "contentType": "application/json",
+      "lastModified": "Fri, 11 Dec 2026 20:22:00 GMT",
+      "responseDate": "Sat, 12 Dec 2026 03:24:24 GMT",
+      "bytes": 2922,
+      "sha256": "95dfb77396debf7f1ab9773ad77675945a01179701d0f1d63c4bd7f8051ed463"
+    },
+    {
+      "url": "https://meta.quiltmc.org/v3/versions/loader/1.20.1",
+      "method": "GET",
+      "observedAt": "2026-12-12T03:24:24.738Z",
+      "status": 200,
+      "contentType": "application/json",
+      "lastModified": "Sun, 06 Dec 2026 15:10:11 GMT",
+      "responseDate": "Sat, 12 Dec 2026 03:24:24 GMT",
+      "bytes": 900547,
+      "sha256": "fad29aaeb1e9daf37553e533cfd3d9b3414390b9a7587690fd1e26b348d32b80"
+    },
+    {
+      "url": "https://meta.quiltmc.org/v3/versions/loader/1.20.1/0.29.2/profile/json",
+      "method": "GET",
+      "observedAt": "2026-12-12T03:24:24.963Z",
+      "status": 200,
+      "contentType": "application/json",
+      "lastModified": "Sat, 12 Dec 2026 03:23:39 GMT",
+      "responseDate": "Sat, 12 Dec 2026 03:24:25 GMT",
+      "bytes": 1595,
+      "sha256": "135a9fda7239dc1bd5c576064c4e3e686c52a5c63972c6f0a7704bb8f6c96934"
+    },
+    {
+      "url": "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-loader/0.29.2/quilt-loader-0.29.2.jar.sha1",
+      "method": "GET",
+      "observedAt": "2026-12-12T03:24:25.153Z",
+      "status": 200,
+      "contentType": "application/octet-stream",
+      "lastModified": "Sat, 12 Dec 2026 03:24:25 GMT",
+      "responseDate": "Sat, 12 Dec 2026 03:24:25 GMT",
+      "bytes": 40,
+      "sha256": "a68f995d3521551e47132f620e76522976ab0117891119429ae3e22e86667891",
+      "declaredSha1": "517e5a696ba6ff779e09821b1799c989779b4219"
+    },
+    {
+      "url": "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json",
+      "method": "GET",
+      "observedAt": "2026-12-12T03:24:25.474Z",
+      "status": 200,
+      "contentType": "application/json",
+      "lastModified": "Fri, 11 Dec 2026 19:10:24 GMT",
+      "responseDate": "Sat, 12 Dec 2026 03:24:25 GMT",
+      "bytes": 4184,
+      "sha256": "896990396db37d617589c1ce966612423d4e43547e240705bea76147043238ed"
+    },
+    {
+      "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.28/forge-1.20.1-47.4.28-installer.jar.sha1",
+      "method": "GET",
+      "observedAt": "2026-12-12T03:24:25.701Z",
+      "status": 200,
+      "contentType": "application/octet-stream",
+      "lastModified": "Tue, 13 Oct 2026 16:30:17 GMT",
+      "responseDate": "Sat, 12 Dec 2026 03:24:25 GMT",
+      "bytes": 40,
+      "sha256": "49cfd3211f7e8e2282688bf4f0ea210ef650af9e51f44a063eeff6e056095738",
+      "declaredSha1": "585dd6071897becaed3b09bff4c3d9559e0cbc75"
+    },
+    {
+      "url": "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge",
+      "method": "GET",
+      "observedAt": "2026-12-12T03:24:25.862Z",
+      "status": 200,
+      "contentType": "application/json",
+      "responseDate": "Sat, 12 Dec 2026 03:24:26 GMT",
+      "bytes": 26583,
+      "sha256": "83e7f4a23edf44c42d24a1a99884de73bf139f37028a507a08c8cf388e5892af"
+    },
+    {
+      "url": "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.265/neoforge-21.1.265-installer.jar.sha1",
+      "method": "GET",
+      "observedAt": "2026-12-12T03:24:26.716Z",
+      "status": 200,
+      "contentType": "application/octet-stream",
+      "lastModified": "Sun, 25 Oct 2026 06:01:23 GMT",
+      "responseDate": "Sat, 12 Dec 2026 03:24:26 GMT",
+      "bytes": 40,
+      "sha256": "959cf1bd0cff4040a9c0a23ecc621e88e03fe0307e6cbf483ffd374667fbf30d",
+      "declaredSha1": "25ce1d35d619ccfd3080076fa5758c18e11a9778"
+    }
+  ]
+}
