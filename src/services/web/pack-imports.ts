@@ -23,19 +23,25 @@ export function webPackImports(storage: Pick<StorageClient, 'readInstallation'>,
     installPack: async (source, displayName, authorize) => {
       const destination = await storage.readInstallation();
       if (!destination) throw new WebError('INSTANCE_CHANGED');
-      const permitted = () => authorize() && isEnabled('oucl.pack-import');
-      if (!permitted()) throw new WebError('INVALID_SENDER');
+      const requirePermission = () => {
+        if (!authorize()) throw new WebError('INVALID_SENDER');
+        if (!isEnabled('oucl.pack-import')) throw new WebError('UNSUPPORTED_IMPORT');
+      };
+      requirePermission();
       const pack = await prepareMrpackImport(source, {
         dataDirectory: destination.data.dataDirectory, transferResource: installer.transferResource.bind(installer), transport,
       });
-      const current = await storage.readInstallation();
-      if (!current || current.revision !== destination.revision || current.data.rootId !== destination.data.rootId) throw new WebError('INSTANCE_CHANGED');
-      if (!permitted()) throw new WebError('INVALID_SENDER');
-      if (pack.loader && !isEnabled('oucl.' + pack.loader.kind)) throw new WebError('UNSUPPORTED_IMPORT');
+      const beforeAccept = (current: Awaited<ReturnType<typeof storage.readInstallation>>): undefined => {
+        requirePermission();
+        if (!current || current.revision !== destination.revision || current.data.rootId !== destination.data.rootId
+          || current.data.dataDirectory !== destination.data.dataDirectory) throw new WebError('INSTANCE_CHANGED');
+        if (pack.loader && !isEnabled('oucl.' + pack.loader.kind)) throw new WebError('UNSUPPORTED_IMPORT');
+      };
+      beforeAccept(await storage.readInstallation());
       return installer.createFromPack(randomUUID(), {
         rootId: destination.data.rootId, mcVersionId: pack.mcVersionId, displayName, isolation: 'on',
         ...(pack.loader ? { loader: pack.loader } : {}),
-      }, pack);
+      }, pack, beforeAccept);
     },
   };
 }

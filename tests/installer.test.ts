@@ -539,39 +539,51 @@ test('prepared launch final verification succeeds with every materialization and
 test('an interrupted website pack keeps its cancelled task and retries in a new isolated instance offline', { ...windowsInstallation, timeout: 90000 }, async t => {
   const { WebImports } = await import('../src/services/web/imports.js');
   const { webPackImports } = await import('../src/services/web/pack-imports.js');
-  const { inspectWebFile } = await import('../src/services/web/classify.js');
+  const { confirmWebPack } = await import('./fixtures/web-pack-download.js');
   const { modZip } = await import('./fixtures/mod-zip.js');
   const f = await fixture(t, 'fabric', '1.20.1', '0.16.14');
-  const filename = 'website.mrpack';
-  const file = path.join(f.root, filename);
+  await using cleanup = new AsyncDisposableStack();
   const archive = modZip([['modrinth.index.json', JSON.stringify({ formatVersion: 1, game: 'minecraft',
     name: 'Website', versionId: '1.0', files: [], dependencies: { minecraft: '1.20.1', 'fabric-loader': '0.16.14' } })],
-  ['overrides/config/client.properties', 'colour=green']]);
-  await writeFile(file, archive);
-  const source = { file, filename, proof: await inspectWebFile(file, filename) };
-  const web = new WebImports(webPackImports(f.storage, f.service, fetch, () => true));
+  ['overrides/config/client.properties', 'colour=green'], ['client-overrides/config/client.properties', 'colour=blue']]);
+  const web = await confirmWebPack(f.root, archive, new WebImports(webPackImports(f.storage, f.service, fetch, () => true)), cleanup);
+  assert.equal(web.row().packPreview?.loader, 'fabric-loader 0.16.14');
   f.delay();
-  const first = await web.installPack(source, 'Website', () => true);
+  const admission = await web.install('Website');
+  assert.ok(admission.ok);
+  const first = admission.data.downloads[0]!.packTaskId;
+  assert.ok(first && first === web.row().packTaskId);
   await f.waitForFetch();
-  await assert.rejects(web.installPack(source, 'Website', () => true, first.taskId), { code: 'REQUEST_CONFLICT' });
-  await f.service.cancel(rootId, first.taskId);
-  const previous = await finished(f.service, first.taskId);
+  const repeated = await web.install('Website');
+  assert.ok(!repeated.ok && repeated.error === 'REQUEST_CONFLICT');
+  assert.equal(web.row().packTaskId, first);
+  await f.service.cancel(rootId, first);
+  const previous = await finished(f.service, first);
   assert.equal(previous.task.execution.state, 'cancelled');
   assert.equal(previous.instance?.state, 'cancelled');
   assert.ok(previous.instance);
   await assert.rejects(f.service.prepareLaunch(previous.instance.instanceId, previous.instance.revision,
     new AbortController().signal), { code: 'INSTANCE_NOT_FOUND' });
   f.resume();
-  const second = await web.installPack(source, 'Website', () => true, first.taskId);
-  assert.notEqual(second.taskId, first.taskId);
-  const ready = await finished(f.service, second.taskId);
+  const retry = await web.install('Website');
+  assert.ok(retry.ok);
+  const second = retry.data.downloads[0]!.packTaskId;
+  assert.ok(second && second !== first && second === web.row().packTaskId);
+  const ready = await finished(f.service, second);
   assert.equal(ready.task.execution.state, 'completed');
   assert.ok(ready.instance);
   assert.equal(ready.instance.state, 'ready');
   assert.equal(ready.instance.isolation, 'on');
   assert.notEqual(ready.instance.instanceId, previous.instance.instanceId);
   const game = path.join(f.dataDirectory, 'roots', rootId, '.minecraft', 'versions', ready.instance.instanceId);
-  assert.equal(await readFile(path.join(game, 'config/client.properties'), 'utf8'), 'colour=green');
+  assert.equal(await readFile(path.join(game, 'config/client.properties'), 'utf8'), 'colour=blue');
+  const completed = await web.install('Website');
+  assert.ok(!completed.ok && completed.error === 'REQUEST_CONFLICT');
+  assert.equal(web.row().packTaskId, second);
+  assert.equal((await f.service.list(rootId)).length, 2);
+  assert.deepEqual(await readFile(web.file), archive);
+  await web.manager.close();
+  await assert.rejects(readFile(web.file), { code: 'ENOENT' });
   await f.service.close();
   await f.storage.close();
   f.offline();
@@ -579,10 +591,11 @@ test('an interrupted website pack keeps its cancelled task and retries in a new 
   const restarted = f.createService(reopened);
   try {
     await restarted.initialize();
-    assert.equal((await restarted.task(rootId, first.taskId)).task.execution.state, 'cancelled');
-    assert.equal((await restarted.task(rootId, second.taskId)).task.execution.state, 'completed');
+    assert.equal((await restarted.task(rootId, first)).task.execution.state, 'cancelled');
+    assert.equal((await restarted.task(rootId, second)).task.execution.state, 'completed');
     const verified = await restarted.prepareLaunch(ready.instance.instanceId, ready.instance.revision, new AbortController().signal);
     assert.equal(verified.layout.gameDirectory, game);
-    assert.deepEqual(await readFile(file), archive);
+    assert.equal(verified.prepared.version.mainClass, 'net.fabricmc.loader.impl.launch.knot.KnotClient');
+    assert.equal(await readFile(path.join(game, 'config/client.properties'), 'utf8'), 'colour=blue');
   } finally { await restarted.close(); await reopened.close(); }
 });

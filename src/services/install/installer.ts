@@ -53,6 +53,7 @@ import type { NativeFileFact } from './launch-snapshot.js';
 export interface CreateInstanceInput { rootId: string; mcVersionId: string; displayName: string; isolation: InstanceSummary['isolation'] }
 export interface CreateLoaderInstanceInput extends CreateInstanceInput { loader: { kind: 'fabric' | 'quilt' | 'forge' | 'neoforge'; version: string } }
 type CreateInput = CreateInstanceInput & { loader?: CreateLoaderInstanceInput['loader']; packSha256?: string };
+type PackAdmissionGuard = (registration: Awaited<ReturnType<StorageClient['readInstallation']>>) => undefined;
 export interface AttachedPackFiles {
   sha256: string;
   stage?(signal: AbortSignal): Promise<void>;
@@ -219,13 +220,13 @@ export class InstallerService {
   }
   /** Creates a new isolated instance with verified pack files committed before it can be launched. */
   createFromPack(requestId: string, input: CreateInstanceInput & { loader?: CreateLoaderInstanceInput['loader'] },
-    pack: AttachedPackFiles): Promise<{ taskId: string }> {
+    pack: AttachedPackFiles, beforeAccept?: PackAdmissionGuard): Promise<{ taskId: string }> {
     if (input.isolation !== 'on' || !/^[a-f0-9]{64}$/.test(pack.sha256)) return Promise.reject(new InstallerError('INSTALL_FAILED'));
     const canonical: CreateInput = {
       rootId: input.rootId.toLowerCase(), mcVersionId: input.mcVersionId, displayName: input.displayName,
       isolation: 'on', ...(input.loader ? { loader: { ...input.loader } } : {}), packSha256: pack.sha256,
     };
-    return this.enqueue(requestId, canonical, pack);
+    return this.enqueue(requestId, canonical, pack, beforeAccept);
   }
   /** Admits fixed identities selected through the strict loader contract. */
   createLoader(requestId: string, input: CreateLoaderInstanceInput): Promise<{ taskId: string }> {
@@ -251,8 +252,8 @@ export class InstallerService {
       return { taskId: task.taskId };
     });
   }
-  private enqueue(requestId: string, canonical: CreateInput, pack?: AttachedPackFiles): Promise<{ taskId: string }> {
-    return this.queueAdmission(requestId, canonical, () => this.admit(requestId.toLowerCase(), canonical, pack));
+  private enqueue(requestId: string, canonical: CreateInput, pack?: AttachedPackFiles, beforeAccept?: PackAdmissionGuard): Promise<{ taskId: string }> {
+    return this.queueAdmission(requestId, canonical, () => this.admit(requestId.toLowerCase(), canonical, pack, beforeAccept));
   }
   private queueAdmission(requestId: string, canonical: CreateInput, operation: () => Promise<{ taskId: string }>): Promise<{ taskId: string }> {
     const key = `${canonical.rootId}:${requestId.toLowerCase()}:${JSON.stringify(canonical)}`; const pending = this.admissions.get(key); if (pending) return pending;
@@ -275,7 +276,7 @@ export class InstallerService {
     await this.index(await reconcileInactiveInstall(this.storage, old.data, task));
     return true;
   }
-  private async admit(requestId: string, input: CreateInput, pack?: AttachedPackFiles): Promise<{ taskId: string }> {
+  private async admit(requestId: string, input: CreateInput, pack?: AttachedPackFiles, beforeAccept?: PackAdmissionGuard): Promise<{ taskId: string }> {
     if (this.closed) throw new InstallerError('INSTALL_FAILED');
     const runtime = await this.resources(); if (runtime.rootId !== input.rootId) throw new InstallerError('ROOT_UNAVAILABLE');
     // Validation happens before task acceptance; display names never enter directory paths.
@@ -288,6 +289,9 @@ export class InstallerService {
     let task = receipt;
     if (!task) {
       await this.metadata.requireSupportedJava(input.mcVersionId);
+      // Queueing and metadata reads can outlive the originating web session. Recheck
+      // synchronously before sending the durable acceptance, never from the running job.
+      if (beforeAccept) beforeAccept(await this.storage.readInstallation());
       if (this.closed) throw new InstallerError('INSTALL_FAILED');
       task = await this.storage.accept(input.rootId, requestId, 'install', digest);
     }
