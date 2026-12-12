@@ -13,6 +13,7 @@ import { installIdentity, InstallerService } from '../src/services/install/insta
 import type { InstanceRecord, InstanceSummary } from '../src/services/storage/instance-records.js';
 import { WorkerError } from '../src/services/workers/protocol.js';
 import { StorageClient } from '../src/services/workers/storage-client.js';
+import { InstanceContractError } from '../src/shared/contracts/instances.js';
 import { canRequestTaskCancellation } from '../src/ui/task-controls.js';
 import { modReadyInstance } from './fixtures/mod-ready-instance.js';
 
@@ -65,7 +66,7 @@ async function reserve(storage: StorageClient, requestId: string, instanceOverri
   return (await storage.writeInstance(instanceId, 0, record)).data;
 }
 
-async function assertInactive(storage: StorageClient, service: InstallerService, taskId: string, state: 'needsRecovery' | 'cancelled') {
+async function assertInactive(storage: StorageClient, service: InstallerService, taskId: string, state: 'needsRecovery' | 'cancelled' | 'failed') {
   const saved = (await storage.readInstances())!.data.items.find(item => item.taskId === taskId);
   assert.ok(saved); assert.equal(saved.state, state);
   const record = (await storage.readInstance(saved.instanceId))!.data;
@@ -80,6 +81,41 @@ async function assertInactive(storage: StorageClient, service: InstallerService,
     await assert.rejects(dispatch('tasks:control', { taskId, action: 'cancel' }, randomUUID()), { code: 'INVALID_TASK_STATE' });
   } finally { adapter.close(); }
 }
+
+test('cancellation during failure publication or pack disposal cannot replace the failed outcome', async t => {
+  const f = await fixture(t);
+  const { storage, service } = await f.open();
+  const adapter = new InstallerAdapter(service, storage);
+  const dispatch = adapter.dispatcher(1, () => {});
+  const attempts: string[][] = [];
+  async function cancel(taskId: string) {
+    const { snapshot } = await dispatch('tasks:get', { taskId }, randomUUID());
+    const outcome = await dispatch('tasks:control', { taskId, action: 'cancel' }, randomUUID())
+      .then(reply => reply.state, (error: unknown) => error instanceof InstanceContractError ? error.code : 'unexpected');
+    attempts.push([snapshot.state, outcome]);
+  }
+  // The metadata fixture fails before downloading. Hold each cleanup step until
+  // the real control request has returned, including while the failed task is still live.
+  const write = storage.writeInstance.bind(storage);
+  storage.writeInstance = async (...args) => {
+    const saved = await write(...args);
+    if (saved.data.phase === 'failed') await cancel(saved.data.summary.taskId);
+    return saved;
+  };
+  try {
+    const { taskId } = await service.createFromPack(randomUUID(), input, {
+      sha256: 'a'.repeat(64), publish: async () => assert.fail('Unexpected pack publication'), dispose: () => cancel(taskId),
+    });
+    const deadline = Date.now() + 15000;
+    while (service.hasLiveInstalls() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(service.hasLiveInstalls(), false);
+    assert.deepEqual(attempts, [['failing', 'INVALID_TASK_STATE'], ['failed', 'INVALID_TASK_STATE']]);
+    await assertInactive(storage, service, taskId, 'failed');
+    const next = await f.open();
+    await next.service.initialize();
+    await assertInactive(next.storage, next.service, taskId, 'failed');
+  } finally { adapter.close(); }
+});
 
 test('a lost installation index acknowledgement leaves one cancelled receipt and releases the name', async t => {
   const f = await fixture(t);

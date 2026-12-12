@@ -14,7 +14,7 @@ InstallerService.create先以稳定应用root归属受理requestId，内容不�
 
 阶段：reserved→prepared（固定原文）→downloaded（完整对象引用）→materializing（全路径冲突预检后的意图与分批receipt）→ready。下载允许并行共享，文件落地按根串行。assets/libraries用固定store/views/root路径投影、受控目录junction；目录链接不可用时使用普通目录，文件链接权限不足明确复制。祖先jar使用隐藏受管依赖目录，不制造伪子jar。原版描述与私有natives派生准备，最后原子写本地oucl.instance.json，再写应用实例JSON与索引ready，最后任务completed。
 
-取消先持久化 `cancelling`，再中止本人消费者并等待落盘和来源证明收尾。已验证对象和派生入口保留，不清理玩家数据。取消和最终校验通过同一个队列更新任务。版本 JSON 写入期间接受取消后，实例和任务在收尾后均为 `cancelled`。只有确认任务已进入 `committing` 才会写入本地就绪清单、实例记录和索引。此后取消返回 `CANCEL_TOO_LATE`，提交失败或确认丢失时保守标为 `needsRecovery`。普通关闭等待任务及 worker 和对象拥有者释放。启动初始化不抢占崩溃遗留的所有权，不根据存在文件推定就绪。
+取消先持久化 `cancelling`，再中止本人消费者并等待落盘和来源证明收尾。已验证对象和派生入口保留，不清理玩家数据。取消、失败和最终校验通过同一个队列更新任务。版本 JSON 写入期间接受取消后，实例和任务在收尾后均为 `cancelled`。若任务先进入 `failing` 或 `failed`，即使实例记录仍在写入或整合包仍在清理，取消也返回 `INVALID_TASK_STATE`，保留失败结果。只有确认任务已进入 `committing` 才会写入本地就绪清单、实例记录和索引。此后取消返回 `CANCEL_TOO_LATE`，提交失败或确认丢失时保守标为 `needsRecovery`。普通关闭等待任务及 worker 和对象拥有者释放。启动初始化不抢占崩溃遗留的所有权，不根据存在文件推定就绪。
 
 已证明新建实例正常流程及正常关闭重开；尚未实现完整断电/kill后的自动重放接管、部分投影意图恢复界面或完整维修。JSON日志本身可恢复不代表跨目录操作全部已自动恢复。单应用、根文件操作串行不等同恶意同用户文件系统TOCTOU隔离。ready代表安装时已验证，后续实际启动仍须校验依赖与会话锁；当前没有启动游戏或发布新exe的证据。
 

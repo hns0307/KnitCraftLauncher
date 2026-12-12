@@ -369,6 +369,9 @@ export class InstallerService {
     }
     if (live.task.ownerId !== rootId) throw new InstallerError('INVALID_TASK_STATE');
     await this.change(live, current => {
+      // Failure owns cleanup once its transition wins the queue. The live entry
+      // survives until the instance, index and any attached pack have settled.
+      if (current.state === 'failing' || current.state === 'failed') throw new InstallerError('INVALID_TASK_STATE');
       const transition = controlTask(current, 'cancel');
       if (transition.rejected) throw new InstallerError(transition.rejected === 'CANCEL_TOO_LATE' ? 'CANCEL_TOO_LATE' : 'INVALID_TASK_STATE');
       return transition.execution;
@@ -501,15 +504,19 @@ export class InstallerService {
         && diagnosticCodes.includes(error.code) ? error.code : 'INSTALL_FAILED';
       console.warn(JSON.stringify({ level: 'warn', event: 'instance-install-failed', stage: live.stage, code: diagnostic }));
       await live.progressWrite?.catch(() => {}); await live.changes;
-      const cancelled = !live.failure && (hasCode(error, 'CANCELLED') || live.task.execution.state === 'cancelling');
+      let cancelled = false;
       try {
         if (hasCode(error, 'NEEDS_RECOVERY') || live.failure) {
           record = await this.save(record, 'needsRecovery'); await this.change(live, current => controlTask(current, 'interrupted').execution);
         } else if (live.task.execution.state === 'committing') {
           record = await this.save(record, 'needsRecovery'); await this.event(live, { kind: 'failed' });
         } else {
-          if (cancelled) await this.change(live, current => controlTask(current, 'cancel').execution);
-          else await this.event(live, { kind: 'failed' });
+          // Decide from the queued revision, including any cancellation already in flight.
+          await this.change(live, current => {
+            cancelled = hasCode(error, 'CANCELLED') || current.state === 'cancelling';
+            return cancelled ? controlTask(current, 'cancel').execution
+              : applyWorkerEvent(current, { kind: 'failed', attempt: current.attempt, sequence: current.lastSequence + 1 }).execution;
+          });
           record = await this.save(record, cancelled ? 'cancelled' : 'failed'); await this.event(live, { kind: 'cleaned' });
         }
       } catch {
