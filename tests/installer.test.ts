@@ -597,6 +597,7 @@ test('root selection rebinds both installed game views and resource links before
   assert.ok(instance); assert.equal(instance.state, 'ready');
   await f.service.close();
   const { first, second, copy } = await publishResources(f.storage, f.dataDirectory, rootId);
+  assert.equal((await f.storage.readInstallation())?.data.dataDirectory, await realpath(f.dataDirectory));
   const originalCopy = await lstat(copy.file(f.dataDirectory));
   const destination = path.join(f.root, 'moved');
   await rename(f.dataDirectory, destination);

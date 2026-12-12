@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
@@ -31,7 +31,9 @@ export async function installationFixture(t: TestContext, entry: string | URL, r
   const cleanup = new AsyncDisposableStack();
   const close = () => cleanup.disposeAsync();
   t.after(close);
-  const base = await temporaryDirectory(cleanup, prefix, parent);
+  // Match RootService.checkedDirectory even when Windows TEMP contains an 8.3 alias.
+  // The original directory can no longer be canonicalized after a portable move.
+  const base = await realpath(await temporaryDirectory(cleanup, prefix, parent));
   const metadata = path.join(base, 'metadata');
   const games = path.join(base, 'games');
   await mkdir(metadata);
