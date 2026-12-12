@@ -450,7 +450,11 @@ if (process.env.OUCL_TXN_KILL_POINT) {
     await writeFile(path.join(f.game, 'external-sentinel.txt'), 'preserve external data');
     f.dependencies.checkpoint = async point => {
       if (point !== process.env.OUCL_TXN_KILL_POINT) return;
-      await writeFile(process.env.OUCL_TXN_KILL_MARKER!, JSON.stringify({ base: f.base, game: f.game, metadata: f.metadata, taskId: f.prepared.consumerId }));
+      // The parent polls this path and kills us on first sight. Expose only a complete JSON checkpoint.
+      const marker = process.env.OUCL_TXN_KILL_MARKER!;
+      const staged = marker + '.tmp';
+      await writeFile(staged, JSON.stringify({ base: f.base, game: f.game, metadata: f.metadata, taskId: f.prepared.consumerId }), { flag: 'wx' });
+      await rename(staged, marker);
       await new Promise<void>(() => {});
     };
     await f.make().commit(f.prepared);
