@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { temporaryDirectory } from './helpers/installation.js';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { canonicalDistributionPayload } from '../src/core/distribution/manifest.js';
 import type { DistributionManifest } from '../src/core/distribution/manifest.js';
@@ -26,9 +27,9 @@ function signed(payload = manifest()) {
   };
   return { record, envelope, fetcher };
 }
-async function folder(): Promise<string> {
+async function folder(t: TestContext): Promise<string> {
   const root = path.resolve(process.env.OUCL_TEST_ROOT ?? 'tmp/distribution-preview-tests'); await mkdir(root, { recursive: true });
-  return mkdtemp(path.join(root, 'distribution-'));
+  return temporaryDirectory(t, 'distribution-', root);
 }
 function receipt(entries: unknown[]) { return { formatVersion: 1, instanceId, entries }; }
 function claim() { return { sourceId: 'club-source', packageId: 'club', packageVersion: '0', managedId, area: 'mods', path: 'owned.jar', sha256: digest('old') }; }
@@ -89,8 +90,8 @@ test('ownership detects user overrides and multiple package claims rather than i
   assert.equal(projectDistributionOwnership([file], multiple, owner)[0]?.ownership, 'ownership-conflict');
 });
 
-test('real file preview preserves bytes, exposes no absolute path, and allows exact owned proposal only', async () => {
-  const gameDir = await folder(); await mkdir(path.join(gameDir, 'mods')); await writeFile(path.join(gameDir, 'mods', 'owned.jar'), 'old');
+test('real file preview preserves bytes, exposes no absolute path, and allows exact owned proposal only', async t => {
+  const gameDir = await folder(t); await mkdir(path.join(gameDir, 'mods')); await writeFile(path.join(gameDir, 'mods', 'owned.jar'), 'old');
   await writeFile(path.join(gameDir, '.oucl-distribution-receipts.json'), JSON.stringify(receipt([claim()])));
   const fixture = signed(); const target: DistributionTarget = { instanceId, revision: 1, gameDir, environment: manifest().target };
   const service = new DistributionPreviewService({ sources: [fixture.record], fetcher: fixture.fetcher, readTarget: async () => target });
@@ -103,8 +104,8 @@ test('real file preview preserves bytes, exposes no absolute path, and allows ex
   assert.deepEqual(changed.diff.changes, []); assert.equal(changed.ownership[0]?.ownership, 'user-overridden');
 });
 
-test('preview rejects no source, wrong environment, changed target and corrupt receipt', async () => {
-  const gameDir = await folder(); const fixture = signed();
+test('preview rejects no source, wrong environment, changed target and corrupt receipt', async t => {
+  const gameDir = await folder(t); const fixture = signed();
   const request = { sourceId: 'club-source', packageId: 'club', packageVersion: '1', instanceId };
   const target: DistributionTarget = { instanceId, revision: 1, gameDir, environment: manifest().target };
   await assert.rejects(new DistributionPreviewService({ sources: [], readTarget: async () => target }).preview(request), { code: 'SOURCE_UNAVAILABLE' });
@@ -117,8 +118,8 @@ test('preview rejects no source, wrong environment, changed target and corrupt r
   await assert.rejects(new DistributionPreviewService({ sources: [fixture.record], fetcher: fixture.fetcher, readTarget: async () => target }).preview(request), { code: 'UNSAFE_FILES' });
 });
 
-test('real observation discovers only allowed areas, hashes nested files and missing receipt remains missing', async () => {
-  const gameDir = await folder(); await mkdir(path.join(gameDir, 'config', 'nested'), { recursive: true });
+test('real observation discovers only allowed areas, hashes nested files and missing receipt remains missing', async t => {
+  const gameDir = await folder(t); await mkdir(path.join(gameDir, 'config', 'nested'), { recursive: true });
   await mkdir(path.join(gameDir, 'saves')); await writeFile(path.join(gameDir, 'saves', 'private'), 'secret');
   await writeFile(path.join(gameDir, 'config', 'nested', 'settings.json'), '{}');
   assert.deepEqual(await observeDistributionFiles(gameDir), [{ area: 'config', path: 'nested/settings.json', sha256: digest('{}'), managedId: null }]);
@@ -126,8 +127,8 @@ test('real observation discovers only allowed areas, hashes nested files and mis
   await assert.rejects(observeDistributionFiles(gameDir, AbortSignal.abort()), { code: 'CANCELLED' });
 });
 
-test('config replacements remain conflicts and signature failures retain their authentication classification', async () => {
-  const gameDir = await folder(); await mkdir(path.join(gameDir, 'config')); await writeFile(path.join(gameDir, 'config', 'owned.json'), 'old');
+test('config replacements remain conflicts and signature failures retain their authentication classification', async t => {
+  const gameDir = await folder(t); await mkdir(path.join(gameDir, 'config')); await writeFile(path.join(gameDir, 'config', 'owned.json'), 'old');
   const payload = manifest(); payload.operations = [{ ...payload.operations[0]!, kind: 'replace', area: 'config', path: 'owned.json',
     managedId, expectedSha256: digest('old'), artifactId: 'config', sha256: digest('new'), size: 3 }];
   await writeFile(path.join(gameDir, '.oucl-distribution-receipts.json'), JSON.stringify(receipt([{ ...claim(), area: 'config', path: 'owned.json' }])));
