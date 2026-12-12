@@ -1,4 +1,5 @@
 const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const { randomUUID } = require('node:crypto');
 const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -312,10 +313,19 @@ async function verifyVanilla(window) {
   const java = await choosePath(window, process.env.OUCL_SMOKE_JAVA, 'chooseJava');
   assert.ok(java);
   const accountId = (await run('window.oucl.listAccounts()')).data.items[0].accountId;
-  const install = await run(`window.oucl.createInstance(crypto.randomUUID(), ${JSON.stringify({
+  const requestId = randomUUID();
+  const create = `window.oucl.createInstance(${JSON.stringify(requestId)}, ${JSON.stringify({
     rootId: root.rootId, mcVersionId: '1.20.1', displayName: 'Offline smoke instance', isolation: 'on',
-  })})`);
+  })})`;
+  let install = await run(create);
+  if (!install.ok && install.error.code === 'TIMEOUT' && install.error.retryable) {
+    // The first call may already have reserved an instance. Recover its receipt with the same request.
+    assert.equal(install.requestId, requestId);
+    console.log('SMOKE_CREATE_INSTANCE_TIMEOUT_RETRY_ONCE');
+    install = await run(create);
+  }
   assert.ok(install.ok, JSON.stringify(install));
+  assert.equal(install.requestId, requestId);
   const { instanceId } = (await taskResult(window, install.data.taskId)).result;
   const listed = await run(`window.oucl.listInstances({ rootId: ${JSON.stringify(root.rootId)}, limit: 5 })`);
   const instance = listed.data.items.find(item => item.instanceId === instanceId);
