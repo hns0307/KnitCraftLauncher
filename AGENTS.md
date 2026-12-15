@@ -6,7 +6,8 @@ KnitCraftLauncher 是 Minecraft Java 版桌面启动器。OUCL 社团版随包�
 
 1. **先读任务计划**，按本次任务的主题或编号找到执行状态、前置条件和验收要求。[任务计划](OUCL-Codex/docs/TASK_PLAN.md)
 2. 再把本次用户指令与同一事项的批准原文、日期和范围核对。计划和决策文件都保留了不同时期的记录，应按事项找最近适用的明确决定。阶段表中的候选任务仍需用户授权。[决策记录](OUCL-Codex/docs/DECISIONS.md)
-3. 检查 `git status --short --branch`、相关代码和脚本，保留工作区已有的变更。对照原始需求和本次任务涉及的工程契约，简要说明拟改文件、目的、风险和验证方法。[原始需求](OUCL-Codex/docs/REQUIREMENTS.md) · [开发流程](OUCL-Codex/docs/DEVELOPMENT.md)
+3. 核对对应 GitHub 仓库的里程碑、Issue、关联 PR、CI 和最新验收。通用启动器和宿主能力归 KnitCraftLauncher，社团插件归 OUCL。收到“继续”时，先接续仍获授权且可执行的增量。[主仓库 Issues](https://github.com/hns0307/KnitCraftLauncher/issues) · [OUCL Issues](https://github.com/hns0307/OUCL/issues) · [续作提示词](OUCL-Codex/prompts/RESUME_FROM_GITHUB.md)
+4. 检查 `git status --short --branch`、`git remote -v`、相关代码和脚本，保留工作区已有的变更。若当前是旧 OUCL 单体检出，先定位目标仓库的独立检出。对照原始需求和本次任务涉及的工程契约，简要说明拟改文件、目的、风险和验证方法。[原始需求](OUCL-Codex/docs/REQUIREMENTS.md) · [开发流程](OUCL-Codex/docs/DEVELOPMENT.md)
 
 ## 2. 审批门禁
 
@@ -52,6 +53,8 @@ KnitCraftLauncher 是 Minecraft Java 版桌面启动器。OUCL 社团版随包�
 - 提交和 PR 使用 Conventional Commits，说明变更范围、实际运行的命令及结果。区分静态检查、夹具、实机验证与用户验收，注明失败或跳过项及原因。
 
 ## 7. 创建与分类 GitHub Issue
+
+按事项归属选择仓库。跨仓库引用使用完整链接，提交前核对目标仓库及编号。
 
 1. **查重并写清验收。** 创建前搜索已有 Issue，发现同一问题时在原 Issue 补充证据。新 Issue 的标题概括问题或目标，正文说明背景、范围和可验证的验收条件。缺陷报告补充受影响版本、复现步骤、预期行为和实际结果。
 2. **设置里程碑。** 已排期的 Issue 归入与目标版本或维护主题匹配的开放里程碑。已有明确交付目标且需要新建里程碑时，写明范围和验收条件，交付日期已确定时设置截止日期。尚未排期时，在正文说明归属待定，排期确定后补填。[仓库里程碑](https://github.com/hns0307/KnitCraftLauncher/milestones)
