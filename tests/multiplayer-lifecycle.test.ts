@@ -8,6 +8,7 @@ import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { IpcMainInvokeEvent } from 'electron';
 import { createMultiplayerBridge } from '../src/ipc/preload-multiplayer.js';
@@ -120,7 +121,7 @@ async function client(directory: string, role: string, activate: Activate, gameP
   return { host, handlers, game, request, multiplayer, toggle, phase };
 }
 
-test('loopback room peers reconnect, protect active plugins and drain before reactivation', { timeout: 30000 }, async t => {
+async function startRoom(t: TestContext) {
   const directory = await mkdtemp(path.join(tmpdir(), 'kcl-room-'));
   const hosts: PluginHost[] = [];
   const sockets = new Set<Socket>();
@@ -158,6 +159,11 @@ test('loopback room peers reconnect, protect active plugins and drain before rea
   assert.equal(waiting?.gamePort, address.port);
   const { invite } = await owner.request({ action: 'invite' });
   assert.ok(invite);
+  return { directory, sockets, server, simulation, owner, guest, invite, waiting };
+}
+
+test('loopback room peers reconnect, protect active plugins and drain before reactivation', { timeout: 30000 }, async t => {
+  const { directory, sockets, simulation, owner, guest, invite, waiting } = await startRoom(t);
   await guest.request({ action: 'join', invite });
   const connected = await guest.phase('connected');
   assert.ok(connected?.localPort);
@@ -229,4 +235,36 @@ test('loopback room peers reconnect, protect active plugins and drain before rea
     assert.ok(!stale.ok);
     assert.equal(stale.error.code, 'ROOM_UNAVAILABLE');
   }
+});
+
+test('guest engine exit during a pending status probe preserves failure and permits a fresh join', { timeout: 30000 }, async t => {
+  const { server, simulation, guest, owner, invite } = await startRoom(t);
+  await guest.request({ action: 'join', invite });
+  const connected = await guest.phase('connected');
+  assert.ok(connected?.localPort);
+
+  // Interrupt a real loopback probe after the host accepts TCP, before the status response.
+  const probing = once(server, 'connection', { signal: AbortSignal.timeout(5000) });
+  t.mock.timers.tick(3000);
+  await probing;
+  const exitGuest = simulation.running.get('guest');
+  assert.ok(exitGuest);
+  exitGuest();
+  const { room } = (await guest.request({ action: 'snapshot' })).data;
+  assert.equal(room?.problem, 'ENGINE_START_FAILED');
+  assert.equal(room.phase, 'failed');
+  assert.equal(room.transport, 'unknown');
+  assert.deepEqual(room.members, []);
+  assert.equal(room.localPort, undefined);
+  assert.equal(await probeMinecraft(connected.localPort, new AbortController().signal), false);
+
+  await guest.request({ action: 'join', invite });
+  const rejoined = await guest.phase('connected');
+  assert.equal(rejoined?.problem, undefined);
+  assert.equal(rejoined?.id, connected.id);
+  assert.equal((await guest.request({ action: 'leave' })).data.room, null);
+  assert.equal((await owner.request({ action: 'leave' })).data.room, null);
+  assert.equal(simulation.starts, 3);
+  assert.equal(simulation.stops, simulation.starts);
+  assert.equal(simulation.running.size, 0);
 });
