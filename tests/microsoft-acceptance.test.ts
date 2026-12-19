@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { format } from 'node:util';
 import { isProfileResult } from '../src/shared/contracts/profiles.js';
 import { accountHost } from './helpers/account-host.js';
@@ -10,6 +11,42 @@ import { identity, PublicClientApplication, shell } from './helpers/account-desk
 
 const microsoft = 'oucl.microsoft';
 const begin = { kind: 'beginMicrosoft' } as const;
+
+test('cancelling a stalled browser or MSAL step releases the plugin before the external call settles', async t => {
+  const { host, online, snapshot, enable } = await accountHost(t);
+  for (const step of ['getAuthCodeUrl', 'openExternal', 'acquireTokenByCode'] as const) {
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    let release!: () => void;
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    const wait = async () => { entered(); await blocked; };
+    const stub = step === 'openExternal'
+      ? t.mock.method(shell, step, async () => { await wait(); throw new Error('Late browser failure'); })
+      : step === 'getAuthCodeUrl'
+        ? t.mock.method(PublicClientApplication.prototype, step, async () => { await wait(); throw new Error('Late URL failure'); })
+        : t.mock.method(PublicClientApplication.prototype, step, async () => {
+          await wait();
+          return { account: { homeAccountId: identity.homeAccountId }, accessToken: identity.accessToken };
+        });
+    const pending = online(begin);
+    try {
+      assert.equal(await Promise.race([started.then(() => 'started'), pending.then(() => 'finished')]), 'started');
+      await assert.rejects(enable(microsoft, false), { block: 'busy' });
+      await snapshot({ kind: 'cancelMicrosoft' });
+      const result = await Promise.race([pending, delay(3000, undefined, { ref: false })]);
+      assert.ok(result && !result.ok && result.error === 'CANCELLED', step);
+      await enable(microsoft, false);
+      assert.equal(host.service('microsoft'), undefined);
+      await enable(microsoft, true);
+    } finally {
+      stub.mock.restore();
+      release();
+      await pending;
+    }
+    assert.deepEqual((await snapshot()).items, []);
+  }
+  assert.ok((await snapshot(begin)).items[0]?.ready);
+});
 
 test('pending authorization blocks plugin disable, accepts cancellation and releases the loopback listener', async t => {
   const { host, enable, invoke, online, snapshot } = await accountHost(t);

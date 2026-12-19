@@ -18,6 +18,10 @@
 
 ### 当前授权范围（每次开发首先核对）
 
+2026-12-19 [PR #54](https://github.com/hns0307/KnitCraftLauncher/pull/54) 的依赖审计修复进入 G2。Vite 和 semver 已按授权更新，干净安装后的全量、生产依赖及许可审计通过。[依赖复核](../../docs/DEPENDENCIES.md#2026-12-19-vite-与-semver-安全更新)记录版本选择。三项 Windows CI 复验结果以该 PR 最新提交为准。
+
+2026-12-19 KnitCraftLauncher 六项开放 Issue 续验（G2）。已复核四组加载器、测试 Mod 和代表包制品，在 Linux 执行 Forge、NeoForge 处理器并复验产物。补齐网站重试、联机退出、登录取消、插件停用与角色切换的回归。#23、#24、#26、#27、#28、#29 的 Windows 实机验收仍为 `BLOCKED`，按用户要求保留开放。详见[本轮结果与解除条件](../../docs/validation/ISSUES-20261219.md)。
+
 2026-12-12 KnitCraftLauncher 开放 Issue 维护进入 G2。19 项中，#22、#25、#32–#42 已交付并关闭（`DONE`）。#23、#24、#26、#27、#28、#29 的受控检查已执行，实机验收缺少游戏、设备或授权条件（`BLOCKED`），按用户要求保留开放。[交付与验收记录](../../docs/validation/ISSUES-20261212.md)列出对应 PR、证据和解除条件。[平台检查说明](DEVELOPMENT.md#linux-工程检查)保留 Linux 与 Windows 的验证范围。
 
 2026-12-02 KnitCraftLauncher 安装前兼容性修复进入 G2。安装确认显示 Mojang 声明的 Java 要求和加载器状态，提供可用组合入口，主进程在受理新任务前拦截不受支持的 Java。验收覆盖原版 1.20.1／Java 17、26.1／Java 25、检查重试和切换版本。 [#1](https://github.com/hns0307/KnitCraftLauncher/issues/1) · [安装契约](../../docs/contracts/INSTANCE_INSTALLATION.md)

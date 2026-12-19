@@ -115,6 +115,12 @@ export function SkinCenter({ bridge, onAccountsChanged, draftPng }: SkinCenterPr
     if (result.ok) setSnapshot(result.data); else setError(result.error.code);
     if (accountsChanged) onAccountsChanged();
   }
+  function selectProvider(id: string): void {
+    setProviderId(id); setAccountId('');
+    setUsername(''); setPassword(''); setConfirmRemove(false);
+    if (id !== provider?.providerId) { setPreview(undefined); setPreviewError(undefined); }
+    setNotice(''); setError(undefined);
+  }
   async function pick(file: File | undefined): Promise<void> {
     if (!file) return;
     setError(undefined); setNotice('');
@@ -143,20 +149,19 @@ export function SkinCenter({ bridge, onAccountsChanged, draftPng }: SkinCenterPr
         <strong>{proposal.provider.name}</strong>
         <span>{T.providerType} · {proposal.provider.adapter === 'blessing' ? 'Blessing Skin' : 'Yggdrasil'}</span>
         <span>{T.api} · {proposal.provider.apiRoot}</span>
-        <button disabled={busy} onClick={() => { void action<'skin:addProvider'>(() => bridge.skinAddProvider(proposal.discoveryId), async added => {
-          setProviderId(added.providerId); setProposal(undefined); setUrl(''); await refresh();
+        <button disabled={busy || !!choose} onClick={() => { void action<'skin:addProvider'>(() => bridge.skinAddProvider(proposal.discoveryId), async added => {
+          selectProvider(added.providerId); setProposal(undefined); setUrl(''); await refresh();
         }); }}>{T.addProvider}</button>
       </div>}
       {provider ? <div className="registered-root">
-        <label>{T.providers}<select value={provider.providerId} disabled={busy || !!choose} onChange={event => {
-          setProviderId(event.target.value); setAccountId(''); setUsername(''); setPassword(''); setConfirmRemove(false);
-        }}>{snapshot.providers.map(item => <option key={item.providerId} value={item.providerId}>{item.name}</option>)}</select></label>
+        <label>{T.providers}<select value={provider.providerId} disabled={busy || !!choose} onChange={event => selectProvider(event.target.value)}>
+          {snapshot.providers.map(item => <option key={item.providerId} value={item.providerId}>{item.name}</option>)}</select></label>
         <span>{T.api} · {provider.apiRoot}</span>
         <button disabled={busy} onClick={() => { void action<'skin:openSite'>(() => bridge.skinOpenSite(provider.providerId), () => {}); }}>{T.open}</button>
         <button disabled={busy || !!choose} onClick={() => setConfirmRemove(!confirmRemove)}>{T.remove}</button>
         {confirmRemove && <><p>{T.removeConfirm}</p><button disabled={busy} onClick={() => {
           void action<'skin:removeProvider'>(() => bridge.skinRemoveProvider(provider.providerId), async () => {
-            setConfirmRemove(false); setProviderId(''); setAccountId(''); await refresh(true);
+            selectProvider(''); await refresh(true);
           });
         }}>{T.confirm}</button></>}
       </div> : <p className="muted">{T.noProvider}</p>}
@@ -177,7 +182,7 @@ export function SkinCenter({ bridge, onAccountsChanged, draftPng }: SkinCenterPr
         </form> : <form className="account-form" onSubmit={event => {
           event.preventDefault();
           const input = { providerId: provider.providerId, username: username.trim(), password };
-          setPassword('');
+          setPassword(''); setConfirmRemove(false);
           void action<'skin:login'>(() => bridge.skinLogin(input), async result => {
             if (result.state === 'select') { setChoose(result); setSelectedRole(result.roles[0]?.uuid ?? ''); }
             else { setUsername(''); setAccountId(result.account.accountId); await refresh(true); }

@@ -319,3 +319,17 @@ test('pack retry checks the current plugins, file digest, target name, owner and
   await assert.rejects(f.install(), { code: 'INVALID_SENDER' });
   assert.equal(f.tasks.size, 2);
 });
+
+test('a pack retry cannot switch game libraries after checking the previous task', async t => {
+  const f = await confirmedPack(t);
+  await f.install();
+  f.end('cancelled');
+  const original = f.snapshot().packTaskId;
+  f.relocate();
+  await assert.rejects(f.install(), { code: 'INSTANCE_CHANGED' });
+  assert.equal(f.snapshot().packTaskId, original);
+  assert.equal(f.tasks.size, 1);
+  await f.install();
+  assert.notEqual(f.snapshot().packTaskId, original);
+  assert.equal(f.tasks.size, 2);
+});

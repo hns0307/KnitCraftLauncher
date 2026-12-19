@@ -42,6 +42,7 @@ export async function verifyFirstRun() {
   const settings = { revision: 1, rootId, memoryMiB: 2048, isolationDefault: true, theme: 'system' as const };
   const date = '2026-12-02T00:00:00.000Z';
   let accounts: AccountSummary[] = [];
+  let onlineRequests = 0;
   let instances: InstanceSummary[] = [];
   const bridge = {
     handshake: async () => success({ selectedVersion: 1, sessionId: crypto.randomUUID(), capabilities: [
@@ -50,6 +51,8 @@ export async function verifyFirstRun() {
     getSettings: async () => success(settings),
     listRoots: async () => success({ items: [{ rootId, label: 'Fixture root', available: true }] }),
     listAccounts: async () => success({ items: accounts }),
+    // The minimal build ships the bridge but does not enable the online account plugin.
+    onlineAccounts: async () => { onlineRequests++; throw new Error('Online accounts are disabled'); },
     createOfflineAccount: async (_requestId, draft) => {
       const account: AccountSummary = { ...draft, accountId, kind: 'offline', ready: true };
       accounts = [account];
@@ -81,6 +84,7 @@ export async function verifyFirstRun() {
     fill(nickname.form!.querySelectorAll('input')[1]!, 'FirstPlayer');
     await click('.account-form button', MESSAGES.accountCreate);
     await until(() => button(guideButtons, MESSAGES.uiInstallMinecraft), 'The guide ended before the first install');
+    if (onlineRequests || useLauncher.getState().profileError) throw new Error('Offline setup queried disabled online accounts');
     if (button(guideButtons, MESSAGES.firstRunContinue)) throw new Error('The guide marked an empty library as complete');
 
     await click(guideButtons, MESSAGES.firstRunSkip);

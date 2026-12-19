@@ -201,6 +201,7 @@ export class MultiplayerService {
       const config = engineConfig({ invitation, role: 'host', relay, lan });
       const engine = await this.launch(room, invitation, config, engineKey.privateKey);
       if (!await allow()) throw new RoomError('GAME_PORT_UNVERIFIED');
+      if (signal.aborted) return;
       room.snapshot.phase = 'waiting';
       void this.dependencies.games.wait(sessionId).then(() => {
         if (!signal.aborted) this.fail(room, 'SESSION_UNAVAILABLE');
@@ -231,11 +232,15 @@ export class MultiplayerService {
       let canConnect = false;
       room.gate = await openGateway((_incoming, outgoing) => canConnect && !signal.aborted
         ? verifyRoomHost(outgoing, invitation.hostProof) : Promise.resolve(false), innerPort);
+      if (signal.aborted) return;
       room.snapshot.phase = 'waiting';
       this.watch(room, engine, async observation => {
         canConnect = observation.hasHost;
         const port = room.gate?.port;
-        if (canConnect && port && await probeMinecraft(port, signal)) {
+        const reachable = canConnect && port && await probeMinecraft(port, signal);
+        // Engine exit aborts an in-flight probe. Keep its terminal failure intact.
+        if (signal.aborted) return;
+        if (reachable) {
           lastConnected = Date.now();
           wasConnected = true;
           room.snapshot.phase = 'connected';
@@ -279,8 +284,9 @@ export class MultiplayerService {
         room.snapshot.members = value.members;
         room.snapshot.transport = value.transport;
         await update(value);
+        if (signal.aborted) return;
         if (room.snapshot.role === 'host') room.snapshot.phase = value.members.length > 1 ? 'connected' : 'waiting';
-        if (!signal.aborted) room.watch = setTimeout(() => { void poll(); }, POLL_MS);
+        room.watch = setTimeout(() => { void poll(); }, POLL_MS);
       } catch (error) {
         if (!signal.aborted) this.fail(room, error instanceof RoomError ? error.code : 'ROOM_UNAVAILABLE');
       }

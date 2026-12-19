@@ -4,12 +4,14 @@ import type { IntegrityResult } from '../../src/shared/contracts/instance-integr
 import type { LauncherBridge } from '../../src/shared/contracts/handshake.js';
 import type { InstanceSummary, TaskSnapshot } from '../../src/shared/contracts/instances.js';
 import type { OnlineAccountsResult } from '../../src/shared/contracts/online-accounts.js';
+import type { SkinBridge, SkinProvider } from '../../src/shared/contracts/skin.js';
 import type { MultiplayerRelay } from '../../src/shared/contracts/multiplayer.js';
 import type { DownloadPreferences } from '../../src/shared/contracts/download-preferences.js';
 import { DEFAULT_DOWNLOAD_PREFERENCES } from '../../src/shared/contracts/download-preferences.js';
 import type { ResourcePayloads, ResourceQuery } from '../../src/shared/contracts/resources.js';
 import { profileFailure } from '../../src/shared/contracts/profiles.js';
 import { MESSAGES as m } from '../../src/shared/locales/messages.js';
+import { SKIN_TEXT as skin } from '../../src/shared/locales/skin.js';
 import { MULTIPLAYER_MESSAGES as room } from '../../src/shared/locales/multiplayer-messages.js';
 import { App } from '../../src/ui/App.js';
 import { useLauncher } from '../../src/ui/launcher-state.js';
@@ -36,6 +38,61 @@ const success = <T,>(data: T) => ({ contractVersion: 1, ok: true, requestId: cry
 const top = (page: string) => element<HTMLButtonElement>(`.top-nav [data-page="${page}"]`).click();
 const tools = (text: string) => button('.feature-center-tabs button', text);
 const tab = (text: string) => button('.download-tabs button', text);
+
+function skinSites() {
+  const site = (name: string): SkinProvider => ({
+    providerId: crypto.randomUUID(), name, apiRoot: `https://${name}.example.org/api/`, homepage: `https://${name}.example.org/`,
+    adapter: 'yggdrasil', loginByName: false,
+  });
+  const first = site('first'), second = site('second');
+  let providers = [first];
+  return {
+    async skinList() { return success({ providers, accounts: [] }); },
+    async skinDiscover() { return success({ discoveryId: crypto.randomUUID(), provider: second }); },
+    async skinAddProvider() { providers = [first, second]; return success(second); },
+    async skinRemoveProvider(id) { providers = providers.filter(item => item.providerId !== id); return success({}); },
+    async skinLogin() {
+      return success({ state: 'select' as const, loginId: crypto.randomUUID(),
+        roles: ['FirstRole', 'SecondRole'].map(gameName => ({ gameName, uuid: crypto.randomUUID() })) });
+    },
+    async skinCancelLogin() { return success({}); },
+  } satisfies Partial<SkinBridge>;
+}
+
+async function verifySkinSites() {
+  const panel = `section[aria-label="${skin.title}"]`;
+  const select = () => element<HTMLSelectElement>(panel + ' .registered-root select');
+  const click = (text: string) => button(panel + ' button', text);
+  const username = () => element<HTMLInputElement>(panel + ' input[autocomplete="username"]');
+  const password = () => element<HTMLInputElement>(panel + ' input[type=password]');
+  const fill = () => { edit(username(), 'local@example.org'); edit(password(), crypto.randomUUID()); };
+  await until(() => document.querySelector(panel + ' .registered-root select'), 'No skin site');
+  edit(element<HTMLInputElement>(panel + ' input[placeholder]'), 'https://second.example.org/');
+  await click(skin.discover);
+  fill();
+  await click(skin.remove);
+  await click(skin.addProvider);
+  await until(() => select().selectedOptions[0]?.textContent === 'second', 'New site was not selected');
+  check(!username().value && !password().value && !element(panel).textContent?.includes(skin.confirm),
+    'New skin site inherited credentials or a removal confirmation');
+  fill();
+  await click(skin.remove);
+  await click(skin.confirm);
+  await until(() => select().selectedOptions[0]?.textContent === 'first', 'Missing previous site');
+  check(!username().value && !password().value, 'Previous site inherited the removed site credentials');
+  edit(element<HTMLInputElement>(panel + ' input[placeholder]'), 'https://second.example.org/');
+  await click(skin.discover);
+  fill();
+  await click(skin.remove);
+  await click(skin.signin);
+  await until(() => element(panel).textContent?.includes(skin.activateRole), 'Missing role selection');
+  const blocked = (text: string) => ![...document.querySelectorAll<HTMLButtonElement>(panel + ' button')]
+    .some(item => !item.disabled && item.textContent === text);
+  check(select().disabled && blocked(skin.addProvider) && blocked(skin.confirm), 'Site switch allowed during role selection');
+  await click(skin.cancel);
+  await click(skin.addProvider);
+  await until(() => select().selectedOptions[0]?.textContent === 'second', 'Switch still blocked after cancellation');
+}
 
 async function verifyInstallNavigation() {
   top('downloads');
@@ -88,6 +145,7 @@ export async function verifyMaintenance() {
   const tasks: TaskSnapshot[] = rows.slice(2).map(row => ({ taskId: row.taskId, kind: 'download', state: 'needsRecovery', stage: 'needsRecovery', bytesDone: 0, revision: 2 }));
   const added: ResourcePayloads['resources:addToInstance'][] = [], retries: ResourcePayloads['resources:download'][] = [];
   const bridge = {
+    ...skinSites(),
     handshake: async () => success({ selectedVersion: 1, sessionId: crypto.randomUUID(), capabilities: ['roots.v1', 'instances.v1', 'catalog.v1', 'accounts.v1', 'accounts.online.v1', 'skin.v1', 'multiplayer.v1', 'settings.v1', 'downloads.v1', 'resources.v1', 'resources.search.v1', ...(integrityEnabled ? [INTEGRITY_CAPABILITY] : [])] }),
     listRoots: async () => { rootReads++; return success({ items: registered ? [{ rootId, label: 'Removable', available }] : [] }); },
     catalog: async () => {
@@ -210,7 +268,7 @@ export async function verifyMaintenance() {
     'Explicit account reselection did not restore launch');
 
   top('tools'); await tools(m.uiAccountCenter); await button('.online-accounts button', m.microsoftSignIn);
-  await tools(m.uiSkinCenter); await tools(m.uiAccountCenter);
+  await tools(m.uiSkinCenter); await verifySkinSites(); await tools(m.uiAccountCenter);
   await button('.online-accounts button', m.microsoftCancel); await button('.online-accounts button', m.microsoftSignIn);
   check(starts === 2, 'Could not start a new login'); await button('.online-accounts button', m.microsoftCancel);
   await tools(m.uiMultiplayerCenter); const address = 'tcp://relay.example.net:11010';

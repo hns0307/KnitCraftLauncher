@@ -46,8 +46,8 @@ export function usePluginSession() {
   const hasPluginHost = snapshot !== undefined;
   useEffect(() => {
     if (status !== 'connected') return;
-    useLauncher.setState({ identityProviders: hasPluginHost ? { microsoft, yggdrasil: skin } : undefined });
-    void useLauncher.getState().refreshProfiles(online);
+    useLauncher.setState({ onlineAccountsAvailable: online, identityProviders: hasPluginHost ? { microsoft, yggdrasil: skin } : undefined });
+    void useLauncher.getState().refreshProfiles();
   }, [status, online, microsoft, skin, hasPluginHost]);
   useEffect(() => {
     if (status === 'connected') void useLauncher.getState().refreshSettings();

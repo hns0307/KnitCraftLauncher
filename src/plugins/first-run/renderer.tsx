@@ -16,7 +16,7 @@ function Guide() {
     onOpenInstall={openMinecraftDownloads}
     onRetry={async () => {
       useLauncher.setState({ error: undefined });
-      await Promise.all([state.refreshRoots(), state.refreshProfiles(has('accounts.online.v1')), state.refreshSettings()]);
+      await Promise.all([state.refreshRoots(), state.refreshProfiles(), state.refreshSettings()]);
       await state.refreshGame();
     }} />;
 }

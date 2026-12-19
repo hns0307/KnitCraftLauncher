@@ -2,6 +2,7 @@ import path from 'node:path';
 import { loaderLanguageCandidates } from '../../core/loaders/languages.js';
 import type { InstanceRecord } from '../storage/instance-records.js';
 import type { ModArchiveReader } from '../workers/mod-archive-reader.js';
+import type { ModArchiveScan } from './archive.js';
 import { ModInventoryError } from './inventory.js';
 
 /** Rehashes the real official component object before admitting its known built-in language version. */
@@ -36,11 +37,16 @@ export class InstalledLanguageReader {
     const file = path.join(dataDirectory, 'store/objects/sha256', object.digest.slice(0, 2), object.digest);
     const scan = await this.scanner.read(file, signal);
     if (scan.sha256 !== object.digest || scan.sha1 !== library.spec.expected.digest || scan.size !== object.size) throw new ModInventoryError('SCAN_FAILED');
-    const declarations = scan.archives.filter(archive => archive.entries.length === 0).flatMap(archive => archive.declarations)
-      .filter(declaration => declaration.format === 'quilt' && declaration.issues.length === 0);
-    const mods = declarations.flatMap(declaration => declaration.mods).filter(mod => mod.id === 'quilt_loader' && mod.version === loader.version && mod.issues.length === 0);
-    if (mods.length !== 1) return null;
-    const provided = mods[0]!.provides.filter(item => item.id === 'fabricloader');
-    return provided.length === 1 ? provided[0]!.version : null;
+    return quiltFabricVersion(scan, loader.version);
   }
+}
+
+/** Read only the explicit Fabric compatibility claim of the verified Quilt loader itself. */
+export function quiltFabricVersion(scan: ModArchiveScan, loaderVersion: string): string | null {
+  const declarations = scan.archives.filter(archive => archive.entries.length === 0).flatMap(archive => archive.declarations)
+    .filter(declaration => declaration.format === 'quilt' && declaration.issues.length === 0);
+  const mods = declarations.flatMap(declaration => declaration.mods).filter(mod => mod.id === 'quilt_loader' && mod.version === loaderVersion && mod.issues.length === 0);
+  if (mods.length !== 1) return null;
+  const provided = mods[0]!.provides.filter(item => item.id === 'fabricloader');
+  return provided.length === 1 ? provided[0]!.version : null;
 }

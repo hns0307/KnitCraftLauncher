@@ -29,6 +29,19 @@ Electron45包不再包含自动postinstall，CI和复现需要显式`pnpm exec i
 
 2026-12-01，ESLint 的间接开发依赖 `cross-spawn` 在既有 `^7.0.6` 范围内由 `7.0.6` 更新至 `7.1.2`，以修复 Windows CI 漏洞审计报告的严重漏洞。新版本为 MIT 许可证，沿用原有传递依赖。 [GitHub 漏洞公告](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
 
+## 2026-12-19 Vite 与 semver 安全更新
+
+[PR #54 首轮审计](https://github.com/hns0307/KnitCraftLauncher/actions/runs/50505889184/job/155839222351)报告 Vite 严重漏洞。本地生产依赖审计另发现 semver 中危漏洞。根据[用户授权](../OUCL-Codex/docs/DECISIONS.md#2026-12-19-knitcraftlauncher-六项开放-issue-续验)，两项均采用对应公告的最低修复版本。
+
+| 包 | 版本变化 | 许可与 npm 解包字节 | 用途及依据 |
+| --- | --- | --- | --- |
+| Vite | 8.3.5 → 8.3.7 | MIT，2,377,792 | 渲染端构建及开发服务器，[GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7) |
+| semver | 7.8.5 → 7.8.6 | ISC，118,657 | Microsoft 登录库经 jsonwebtoken 引入，Electron 下载工具和 TypeScript ESLint 解析器共用，[GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6) |
+
+Vite 8.3.7 要求 PostCSS ^8.5.32 与 Rolldown ~1.2.18。锁文件选用 8.5.32 和 1.2.18，同步更新 Rolldown 各平台绑定与 `@oxc-project/types@0.156.0`，保留原有 Lightning CSS 1.33.0 和许可例外。semver 满足三条现有依赖约束，无新增直接依赖或版本覆盖。两种 Windows 打包方式共用的 [runtimeNotices](../scripts/runtime-notices.mjs) 输出已核对，包含 semver 7.8.6 的 ISC 声明。
+
+Linux x64、Node 24.22.3、pnpm 12.3.4 在干净目录执行 `pnpm install --frozen-lockfile`。本次 `pnpm audit`、`pnpm audit --prod` 及 CI 使用的 `pnpm audit --audit-level=high` 均报告零条已知漏洞。`pnpm audit:licenses` 检查 152 个包，无待审项。Windows 复验见 [PR #54 的检查记录](https://github.com/hns0307/KnitCraftLauncher/pull/54/checks)。
+
 ## 2026-12-12 开发工具与 Linux 构建许可复核
 
 [#42](https://github.com/hns0307/KnitCraftLauncher/issues/42) 的两条中危公告仅出现在 ESLint 开发依赖链。`minimatch@10.2.6` 受 [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) 和 [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) 影响，分别从 11.0.1 和 11.0.8 起修复。原有三个上游依赖均限定在 10.x。
