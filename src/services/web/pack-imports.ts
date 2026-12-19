@@ -8,19 +8,10 @@ import type { WebImportOptions } from './imports.js';
 /** Binds imports to the installed game library and its current plugin capabilities. */
 export function webPackImports(storage: Pick<StorageClient, 'readInstallation'>,
   installer: Pick<InstallerService, 'createFromPack' | 'transferResource' | 'task'>,
-  transport: typeof fetch, isEnabled: (id: string) => boolean): Pick<WebImportOptions, 'canImportPack' | 'canRetryPack' | 'installPack'> {
+  transport: typeof fetch, isEnabled: (id: string) => boolean): Pick<WebImportOptions, 'canImportPack' | 'installPack'> {
   return {
     canImportPack: () => isEnabled('oucl.pack-import'),
-    canRetryPack: async taskId => {
-      const root = await storage.readInstallation();
-      if (!root) return false;
-      const { task, instance } = await installer.task(root.data.rootId, taskId);
-      const state = task.execution.state;
-      return (state === 'cancelled' || state === 'failed') && task.kind === 'install'
-        && task.ownerId === root.data.rootId && task.taskId === taskId && instance?.taskId === taskId
-        && instance.rootId === root.data.rootId && instance.isolation === 'on' && instance.state === state;
-    },
-    installPack: async (source, displayName, authorize) => {
+    installPack: async (source, displayName, authorize, previousTaskId) => {
       const destination = await storage.readInstallation();
       if (!destination) throw new WebError('INSTANCE_CHANGED');
       const requirePermission = () => {
@@ -28,6 +19,16 @@ export function webPackImports(storage: Pick<StorageClient, 'readInstallation'>,
         if (!isEnabled('oucl.pack-import')) throw new WebError('UNSUPPORTED_IMPORT');
       };
       requirePermission();
+      // Keep the original task lookup and admission guard bound to one registration.
+      if (previousTaskId) {
+        const { rootId } = destination.data;
+        const { task, instance } = await installer.task(rootId, previousTaskId);
+        const state = task.execution.state;
+        if ((state !== 'cancelled' && state !== 'failed') || task.kind !== 'install' || task.ownerId !== rootId
+          || task.taskId !== previousTaskId || instance?.taskId !== previousTaskId || instance.rootId !== rootId
+          || instance.isolation !== 'on' || instance.state !== state) throw new WebError('REQUEST_CONFLICT');
+        requirePermission();
+      }
       const pack = await prepareMrpackImport(source, {
         dataDirectory: destination.data.dataDirectory, transferResource: installer.transferResource.bind(installer), transport,
       });

@@ -17,9 +17,8 @@ export interface WebImportOptions {
   resources?: Pick<ResourceService, 'download'>;
   resourceProvider?: () => Pick<ResourceService, 'download'> | undefined;
   canImportPack?: () => boolean;
-  canRetryPack?: (taskId: string) => Promise<boolean>;
   transport?: typeof fetch;
-  installPack?: (source: WebImportFile, name: string, authorize: () => boolean) => Promise<{ taskId: string }>;
+  installPack?: (source: WebImportFile, name: string, authorize: () => boolean, previousTaskId: string | undefined) => Promise<{ taskId: string }>;
 }
 export interface WebImportFile { file: string; filename: string; proof: WebFileProof }
 
@@ -43,11 +42,10 @@ export class WebImports {
     if (!this.hasPackImport || !this.options.installPack || source.proof.kind !== 'modpack') throw new WebError('UNSUPPORTED_IMPORT');
     if (!name || name.length > 80 || name !== name.trim() || /[\p{C}]/u.test(name)) throw new WebError('INVALID_ARGUMENT');
     if (!authorize()) throw new WebError('INVALID_SENDER');
-    if (previousTaskId && !await this.options.canRetryPack?.(previousTaskId)) throw new WebError('REQUEST_CONFLICT');
     await fileChecked(source.file, source.proof);
     if (!authorize()) throw new WebError('INVALID_SENDER');
     if (!this.hasPackImport) throw new WebError('UNSUPPORTED_IMPORT');
-    return this.options.installPack(source, name, authorize);
+    return this.options.installPack(source, name, authorize, previousTaskId);
   }
 
   /** Delegates Java archives to authoritative Modrinth metadata and the ordinary OUCL resource plan. */
