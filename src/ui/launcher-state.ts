@@ -16,6 +16,7 @@ export type Page = string;
 interface LauncherState {
   page: Page; setPage(page: Page): void; rootId: string | undefined; setRoot(rootId: string | undefined): void;
   roots: RootSummary[]; rootError: MessageKey | undefined; refreshRoots(): Promise<void>;
+  onlineAccountsAvailable: boolean;
   identityProviders: { microsoft: boolean; yggdrasil: boolean } | undefined;
   profileError: MessageKey | undefined; accounts: LauncherAccount[]; accountId: string | undefined;
   preferredAccountId: string | undefined; selectAccount(id: string | undefined): void;
@@ -25,7 +26,7 @@ interface LauncherState {
   tasksComplete: boolean; instancesComplete: boolean; historyComplete: boolean; historyRestarted: boolean; historyBrowsing: boolean; gameListBusy: boolean;
   gameListError: MessageKey | undefined; taskQueryErrors: Record<string, MessageKey>;
   loadMoreGame(history?: boolean): Promise<void>; queryTask(taskId: string): Promise<void>;
-  refreshProfiles(onlineAvailable?: boolean): Promise<void>; refreshGame(): Promise<void>; refreshSettings(): Promise<void>;
+  refreshProfiles(): Promise<void>; refreshGame(): Promise<void>; refreshSettings(): Promise<void>;
 }
 let generation = 0;
 let profileGeneration = 0;
@@ -73,7 +74,7 @@ export const useLauncher = create<LauncherState>((set, get) => ({
       get().setRoot(available.find(item => item.rootId === get().rootId)?.rootId ?? available[0]?.rootId);
     } catch { if (revision === rootGeneration) set({ rootError: 'rootsUnavailable' }); }
   },
-  identityProviders: undefined, profileError: undefined, accounts: [], accountId: undefined, preferredAccountId: undefined,
+  onlineAccountsAvailable: false, identityProviders: undefined, profileError: undefined, accounts: [], accountId: undefined, preferredAccountId: undefined,
   selectAccount: accountId => {
     saveSelection(ACCOUNT_SELECTION, accountId);
     set({ accountId, preferredAccountId: accountId });
@@ -89,11 +90,11 @@ export const useLauncher = create<LauncherState>((set, get) => ({
   },
   tasks: [], settings: undefined, error: undefined,
   tasksComplete: false, instancesComplete: false, historyComplete: false, historyRestarted: false, historyBrowsing: false, gameListBusy: false, gameListError: undefined, taskQueryErrors: {},
-  refreshProfiles: async (onlineAvailable = true) => {
+  refreshProfiles: async () => {
     const bridge = window.oucl;
     if (!bridge) return;
     const revision = ++profileGeneration;
-    const identityProviders = get().identityProviders;
+    const { identityProviders, onlineAccountsAvailable: onlineAvailable } = get();
     const [result, online] = await Promise.all([bridge.listAccounts().catch(() => undefined), onlineAvailable ? bridge.onlineAccounts?.({ kind: 'list' }).catch(() => undefined) : undefined]);
     if (revision !== profileGeneration) return;
     const prior = get();
