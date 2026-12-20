@@ -3,21 +3,33 @@ import { memoryLimitDetail, MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
 import type { SessionSnapshot } from '../shared/contracts/game.js';
 import type { InstanceSummary, MemoryLimit, TaskSnapshot } from '../shared/contracts/instances.js';
+import { sameSessionList } from './game-sessions.js';
 
 /** Queries current owned sessions at a bounded cadence; it never treats a task's acceptance as a running game. */
 export function useGameSessions(enabled: boolean, rootId: string | undefined): SessionSnapshot[] {
   const [view, setView] = useState<{ rootId: string; items: SessionSnapshot[] }>();
   useEffect(() => {
-    if (!enabled || !rootId || !window.oucl) return; let active = true; let querying = false; const bridge = window.oucl;
+    if (!enabled || !rootId || !window.oucl) return;
+    let active = true;
+    let querying = false;
+    const bridge = window.oucl;
     const refresh = async (): Promise<void> => {
-      if (querying) return; querying = true;
-      try { const result = await bridge.listSessions({ limit: 100 }); if (active && result.ok) setView({ rootId, items: result.data.items }); }
-      catch { /* Observation failure does not prove that the previously observed process exited. */ }
+      if (querying) return;
+      querying = true;
+      try {
+        const result = await bridge.listSessions({ limit: 100 });
+        if (!active || !result.ok) return;
+        const items = result.data.items;
+        setView(previous => previous?.rootId === rootId && sameSessionList(previous.items, items)
+          ? previous : { rootId, items });
+      } catch { /* Observation failure does not prove that the previously observed process exited. */ }
       finally { querying = false; }
     };
-    void refresh(); const timer = setInterval(() => { void refresh(); }, 1000);
+    void refresh();
+    const timer = setInterval(() => { void refresh(); }, 1000);
     return () => { active = false; clearInterval(timer); };
-  }, [enabled, rootId]); return enabled && view?.rootId === rootId ? view?.items ?? [] : [];
+  }, [enabled, rootId]);
+  return enabled && view?.rootId === rootId ? view?.items ?? [] : [];
 }
 /** Uses existing task subscriptions for preparation, then real session facts for running/exit and explicit stop confirmation. */
 export function LaunchControls({ instance, accountId, current }: { instance: InstanceSummary; accountId: string | undefined; current: SessionSnapshot | undefined }) {

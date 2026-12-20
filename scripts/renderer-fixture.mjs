@@ -14,6 +14,7 @@ const fixtures = {
   maintenance: ['maintenance-ui', 'verifyMaintenance'],
   plugins: ['plugin-fallback-ui', 'verifyPluginFallback'],
   'first-run': ['first-run-ui', 'verifyFirstRun'],
+  'session-renders': ['session-renders-ui', 'verifySessionRenders'],
 };
 const fixture = fixtures[process.argv[2]] ?? ['install-retry-ui', 'verifyInstallRetry'];
 const directory = await mkdtemp(path.join(tmpdir(), 'oucl-renderer-fixture-'));
