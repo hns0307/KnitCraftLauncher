@@ -6,6 +6,7 @@ export const WORKSPACE = {
   webImport: '从网站获取整合包', noPlugins: '没有匹配的插件。', searchPlugins: '按名称或标识查找插件',
   defaultSample: 'KnitCraft',
   brand: 'KnitCraft', edition: 'LAUNCHER', javaEdition: 'Minecraft Java Edition',
+  loaderUnconfirmed: '加载器待确认',
   library: '游戏库', emptyLibrary: '暂无游戏', libraryLoading: '正在载入游戏库…',
   tasks: '任务中心', noTasksHint: '安装、启动和资源下载的进度会显示在这里。',
   taskRootHint: '选择游戏目录后，可在这里查看安装、下载和启动记录。', active: '进行中', recover: '待恢复', history: '历史记录',

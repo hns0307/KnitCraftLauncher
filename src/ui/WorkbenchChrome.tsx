@@ -1,6 +1,7 @@
 import type { KeyboardEvent } from 'react';
 import { MESSAGES } from '../shared/locales/messages.js';
 import { WORKSPACE as W } from '../shared/locales/workspace.js';
+import type { InstanceLoaderIdentity } from '../shared/contracts/instances-v2.js';
 import { PRODUCT } from '../shared/product.js';
 import { openMinecraftDownloads, useLauncher } from './launcher-state.js';
 import { useDesktop } from './desktop-state.js';
@@ -8,10 +9,13 @@ import { useWorkbench } from './plugins/context.js';
 import type { HeaderProps } from './plugins/contracts.js';
 import { Icon, KnitMark } from './Icon.js';
 
-export function loaderName(kind: string | undefined, version?: string): string {
-  const brands: Record<string, string> = { fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' };
-  const brand = kind ? brands[kind] : undefined;
-  return brand ? brand + (version ? ' ' + version : '') : MESSAGES.uiVanilla;
+const LOADER_NAMES = { fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge' } as const;
+
+/** The fast v1 list has no loader field. Only v2 can identify a vanilla game. */
+export function loaderName(kind: InstanceLoaderIdentity['kind'] | undefined, version?: string): string {
+  if (!kind) return W.loaderUnconfirmed;
+  if (kind === 'vanilla') return MESSAGES.uiVanilla;
+  return LOADER_NAMES[kind] + (version ? ' ' + version : '');
 }
 
 export function WorkbenchStatus() {

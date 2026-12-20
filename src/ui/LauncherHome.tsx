@@ -92,7 +92,7 @@ export function InstanceLaunchPanel() {
   const loader = instance && instanceLoaders[instance.instanceId];
   return <section className="panel selected-instance" style={{ order: appearance.homeOrder.indexOf('game') }}>
     <div className="section-heading"><h2><Icon name="cube" />{MESSAGES.uiSelectedGame}</h2>
-      {instance && <span className="tag">{loaderName(loader?.kind, loader?.kind === 'vanilla' ? undefined : loader?.version)}</span>}
+      {instance && <span className="tag">{loaderName(loader?.kind, loader?.version)}</span>}
     </div>
     {instance ? <>
       <div className="instance-title"><h3>{instance.displayName}</h3><span>{instance.mcVersionId}</span></div>
@@ -134,7 +134,7 @@ export function LauncherHome() {
           <span className="eyebrow"><Icon name="cube" size={16} />{W.javaEdition}</span>
           {instance ? <div className="launch-instance">
             <h2><strong title={instance.displayName}>{instance.displayName}</strong></h2>
-            <p>{instance.mcVersionId} <span>·</span> {loaderName(loader?.kind, loader?.kind === 'vanilla' ? undefined : loader?.version)}</p>
+            <p>{instance.mcVersionId} <span>·</span> {loaderName(loader?.kind, loader?.version)}</p>
           </div> : <div className="selected-instance"><EmptyLibrary /></div>}
           <GameActions />
         </div>
