@@ -13,6 +13,6 @@ export function MemoryControl({ value, disabled, onChange }: { value: number; di
       <input type="range" aria-label={MESSAGES.uiMemorySlider} min={512} max={maximum} step={128} value={sliderValue} disabled={disabled}
         onChange={event => { onChange(event.target.valueAsNumber); }} />
     </label><div className="memory-scale" aria-hidden="true"><span>512 MiB</span><span>{maximum / 1024} GiB</span></div>
-    <div className="memory-presets">{[2048, 4096, 8192].map(n => <button className="chip" disabled={disabled} key={n} onClick={() => { onChange(n); }}>{n / 1024} GiB</button>)}</div>
+    <div className="memory-presets">{[2048, 4096, 8192].map(n => <button className="chip" aria-pressed={value === n} disabled={disabled} key={n} onClick={() => { onChange(n); }}>{n / 1024} GiB</button>)}</div>
   </div>;
 }

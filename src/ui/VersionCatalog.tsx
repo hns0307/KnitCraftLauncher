@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Icon } from './Icon.js';
+import { WORKSPACE as W } from '../shared/locales/workspace.js';
 import { MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
 import type { CatalogQuery } from '../shared/contracts/catalog.js';
@@ -45,23 +47,31 @@ export function VersionCatalog({ enabled, selected, onSelect }: { enabled: boole
   const matches = searching ? items.filter(item => item.mcVersionId.toLowerCase().includes(searchTerm)) : items;
   const nextCursor = data?.nextCursor;
   return <section className="card catalog" aria-labelledby="catalog-title"><div className="root-content">
-    <h2 id="catalog-title">{MESSAGES.catalogTitle}</h2><p>{MESSAGES.catalogDescription}</p>
+    <div className="section-heading"><h2 id="catalog-title"><Icon name="layers" />{W.vanillaTitle}</h2>
+      <button className="text-button" disabled={busy} onClick={() => { resetPage(request.channel); }}>
+        <Icon name="refresh" size={15} />{MESSAGES.catalogRefresh}</button></div>
     <div className="catalog-toolbar"><select aria-label={MESSAGES.catalogTitle} value={request.channel} disabled={busy} onChange={event => { resetPage(event.target.value as CatalogQuery['channel']); }}>
       <option value="release">{MESSAGES.catalogRelease}</option><option value="snapshot">{MESSAGES.catalogSnapshot}</option><option value="old">{MESSAGES.catalogOld}</option>
-    </select><button disabled={busy} onClick={() => { resetPage(request.channel); }}>{MESSAGES.catalogRefresh}</button></div>
-    <input className="version-search" aria-label={MESSAGES.versionSearch} placeholder={MESSAGES.versionSearch} value={search} onChange={event => {
+    </select>
+    <div className="version-query"><Icon name="search" size={16} /><input className="version-search" aria-label={MESSAGES.versionSearch} placeholder={MESSAGES.versionSearch} value={search} onChange={event => {
       const value = event.target.value;
       if (Boolean(value.trim()) !== searching) resetPage(request.channel);
       setSearch(value);
     }} />
-    {busy && <p role="status">{MESSAGES.catalogLoading}</p>}
+      {search !== '' && <button className="icon-button" aria-label={W.clear} onClick={event => {
+        event.currentTarget.parentElement?.querySelector('input')?.focus();
+        setSearch(''); if (searching) resetPage(request.channel);
+      }}><Icon name="close" size={16} /></button>}
+    </div></div>
+    {busy && <p className="catalog-progress" role="status"><span className="spinner" aria-hidden="true" />{MESSAGES.catalogLoading}</p>}
     {error && <p role="alert" className="form-error">{MESSAGES[error]}</p>}
-    {data && <><p className="storage-note">{data.cached ? MESSAGES.catalogCached : MESSAGES.catalogFresh} · {new Date(data.fetchedAt).toLocaleString()}</p>
+    {data && <><p className="storage-note">{data.cached ? MESSAGES.catalogCached : MESSAGES.catalogFresh} · {new Date(data.fetchedAt).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}</p>
       <ul className="version-list">{matches.map(item => <li key={item.mcVersionId} data-selected={item.mcVersionId === selected}>
-        <div><strong>{item.mcVersionId}</strong><time dateTime={item.releaseTime}>{new Date(item.releaseTime).toLocaleDateString()}</time></div>
+        <span className="version-cube"><Icon name="cube" size={19} /></span>
+        <div><strong>{item.mcVersionId}</strong><time dateTime={item.releaseTime}>{new Date(item.releaseTime).toLocaleDateString('zh-CN')}</time></div>
         {onSelect && <button className="version-select" aria-pressed={item.mcVersionId === selected} onClick={() => { onSelect(item.mcVersionId); }}>{item.mcVersionId === selected ? MESSAGES.selectedVersion : MESSAGES.selectVersion}</button>}
       </li>)}</ul>
-      {matches.length === 0 && <p>{MESSAGES.emptyVersions}</p>}
+      {matches.length === 0 && <p role="status" className="empty-state">{searching ? W.noMatch : MESSAGES.emptyVersions}</p>}
       {nextCursor && <button disabled={busy} onClick={() => { setRequest({ ...request, cursor: nextCursor }); }}>{MESSAGES.catalogMore}</button>}
       <p className="storage-note">{MESSAGES.catalogCandidate}</p></>}
   </div></section>;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import bundled, { edition } from 'oucl:plugins/renderer';
 import { MESSAGES } from '../shared/locales/messages.js';
 import { DEFAULT_PLUGIN_APPEARANCE } from '../shared/contracts/plugins.js';
@@ -10,6 +10,12 @@ import { activeTask } from './task-query.js';
 import { WorkbenchContext, useWorkbench } from './plugins/context.js';
 import { activeContributions, chooseWorkbench, itemsOf, pagesOf } from './plugins/registry.js';
 import { PageRegion, PluginBoundary } from './plugins/regions.js';
+import { WORKSPACE as W } from '../shared/locales/workspace.js';
+import { Icon, pageIcon } from './Icon.js';
+import { QuickFind } from './QuickFind.js';
+import { SidebarToggle } from './WorkbenchChrome.js';
+import { themeVariables } from './themes.js';
+import { openPreferences } from './workspace-navigation.js';
 import { usePluginSession } from './plugins/use-plugin-session.js';
 
 const fallbackEnabled = new Set(edition.enabledByDefault);
@@ -28,9 +34,23 @@ export function Workbench() {
   const recovery = state.tasks.filter(task => task.state === 'needsRecovery').length;
   const showRecovery = failed.size > 0 || appearance.theme !== null || appearance.workbench !== null || Object.keys(appearance.pages).length > 0;
   const [restoreError, setRestoreError] = useState(false);
+  const main = useRef<HTMLElement>(null);
+  const previous = useRef(route);
+  const hasAppearance = itemsOf(contributions, 'slot').some(slot => slot.id === 'oucl.appearance.editor' && !failed.has(slot.id));
+  const isOfficial = id === official.id;
+  useLayoutEffect(() => {
+    if (previous.current === route) return;
+    previous.current = route;
+    if (!main.current) return;
+    main.current.scrollTop = 0;
+    if (route !== 'tasks' && document.activeElement?.closest('[hidden]')) main.current.focus({ preventScroll: true });
+  }, [route]);
   const navigation = <nav className="top-nav" aria-label={MESSAGES.uiNavigation}>
     {pages.filter(page => !page.hidden).map(page => <button key={page.id} data-page={page.route}
-      aria-current={route === page.route ? 'page' : undefined} onClick={() => { state.setPage(page.route); }}>{MESSAGES[page.label]}</button>)}
+      aria-current={route === page.route ? 'page' : undefined} title={MESSAGES[page.label]} onClick={() => {
+        if (main.current) main.current.scrollTop = 0;
+        state.setPage(page.route);
+      }}>{isOfficial && <Icon name={pageIcon(page.route)} size={20} />}<span>{MESSAGES[page.label]}</span></button>)}
   </nav>;
 
   useEffect(() => {
@@ -38,13 +58,14 @@ export function Workbench() {
   }, [route, state.page, state.setPage, status]);
 
   return <div className={`app-shell ${desktop.sidebarCollapsed ? 'sidebar-collapsed' : ''} density-${desktop.density} ${layout ?? ''}`}
-    data-workbench={id}>
+    data-workbench={id} data-route={route}>
+    <button className="skip-navigation" onClick={() => { main.current?.focus(); }}>{W.focusPage}</button>
     <PluginBoundary key={id + '.header'} id={id} fail={fail} fallback={<official.header navigation={navigation} />}>
       <Header navigation={navigation} />
     </PluginBoundary>
     <div className="workspace">
       <PluginBoundary key={id + '.sidebar'} id={id} fail={fail} fallback={<official.sidebar />}><Sidebar /></PluginBoundary>
-      <main className="main-content">
+      <main className="main-content" ref={main} tabIndex={-1} aria-labelledby="page-title">
         {showRecovery && <div className="workbench-recovery">
           <button className="secondary" data-plugin-recovery onClick={() => {
             void apply({ kind: 'restore' }).then(error => { setRestoreError(!!error); });
@@ -52,14 +73,23 @@ export function Workbench() {
           {failed.size > 0 && <span role="status">{MESSAGES.pluginFallback}</span>}
           {restoreError && <span role="alert">{MESSAGES.unavailable}</span>}
         </div>}
-        <div className="page-heading"><div>
-          {current && <h1>{MESSAGES[current.label]}</h1>}
-          {current?.subtitle && <p>{MESSAGES[current.subtitle]}</p>}
-        </div>
+        <div className="page-heading">
+          {isOfficial && <SidebarToggle />}
+          <div className="page-title">
+            {current && <h1 id="page-title">{MESSAGES[current.label]}</h1>}
+            {!isOfficial && current?.subtitle && <p>{MESSAGES[current.subtitle]}</p>}
+          </div>
           {state.rootId && (active > 0 || recovery > 0 || !state.tasksComplete) && <button className="task-pill"
+            title={MESSAGES.taskLoadedActive + ' ' + active + ' · ' + MESSAGES.taskRecoveryCount + ' ' + recovery
+              + (state.tasksComplete ? '' : ' · ' + MESSAGES.taskListPartial)}
             onClick={() => { state.setPage('tasks'); }}>
-            {MESSAGES.taskLoadedActive} {active} · {MESSAGES.taskRecoveryCount} {recovery}{!state.tasksComplete && <> · {MESSAGES.taskListPartial}</>}
+            <Icon name="tasks" size={16} />
+            {active > 0 && <span>{W.active} {active}</span>}{recovery > 0 && <span>{W.recover} {recovery}</span>}
+            {!state.tasksComplete && <span>{state.gameListBusy ? W.checkingTasks : W.partial}</span>}
           </button>}
+          <QuickFind pages={pages} />
+          {hasAppearance && <button className="theme-shortcut icon-button" title={W.chooseTheme} aria-label={W.chooseTheme}
+            onClick={() => { openPreferences('appearance'); }}><Icon name="palette" size={20} /></button>}
         </div>
         {status === 'disconnected' && <p className="error-banner" role="alert">{MESSAGES.unavailable}</p>}
         {pages.filter(page => page.route !== 'tasks').map(page => <PageRegion key={page.id} route={page.route} active={route === page.route} />)}
@@ -88,10 +118,10 @@ export function App() {
   const sessions = useGameSessions(available.has('game.v1'), state.rootId);
 
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const palette = itemsOf(contributions, 'theme').find(item => item.id === appearance.theme)?.palette;
-    const variables = { green: desktopAppearance.accent, page: desktopAppearance.background, surface: desktopAppearance.surface,
-      ink: desktopAppearance.ink, ...palette };
+    const { id, variables } = themeVariables(desktopAppearance, palette);
+    document.documentElement.dataset.theme = id;
     for (const [key, value] of Object.entries(variables)) document.documentElement.style.setProperty('--' + key, value);
   }, [appearance.theme, contributions, desktopAppearance]);
   useEffect(() => {
