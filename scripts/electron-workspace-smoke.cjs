@@ -26,6 +26,9 @@ const games = ['山谷生存', '红石工坊', '云端旅行'].map((displayName,
 const records = ['completed', 'cancelled', ...(stage === 'sand' ? ['needsRecovery'] : [])].map((state, i) => ({
   taskId: '00000000-0000-4000-8000-00000000001' + i, kind: 'download', state, stage: state, revision: 3, bytesDone: 0,
 }));
+const loaderGate = Promise.withResolvers();
+const loaderRequested = Promise.withResolvers();
+let loaderReads = 0;
 let launches = 0;
 const handle = ipcMain.handle.bind(ipcMain);
 ipcMain.handle = (channel, original) => {
@@ -38,11 +41,17 @@ ipcMain.handle = (channel, original) => {
     contractVersion: 1, requestId, ok: true,
     data: { items: records.filter(task => !payload.state || task.state === payload.state) },
   }));
-  if (!initial && channel === 'instances.v2:list') return handle(channel, (_event, { requestId }) => ({
-    contractVersion: 2, requestId, ok: true, data: { items: games.map(({ mcVersionId, ...game }, index) => ({
+  if (!initial && channel === 'instances.v2:list') return handle(channel, async (_event, { requestId }) => {
+    const attempt = ++loaderReads;
+    loaderRequested.resolve();
+    if (stage === 'sky') await loaderGate.promise;
+    if (stage === 'night' && attempt === 1) return { contractVersion: 2, requestId, ok: false,
+      error: { code: 'UNAVAILABLE', category: 'system', messageKey: 'unavailable', retryable: true, traceId: randomUUID() } };
+    const items = games.map(({ mcVersionId, ...game }, index) => ({
       ...game, minecraftVersion: mcVersionId, loader: index === 0 ? { kind: 'fabric', version: '0.16.14' } : { kind: 'vanilla' },
-    })) },
-  }));
+    }));
+    return { contractVersion: 2, requestId, ok: true, data: { items } };
+  });
   if (items) return handle(channel, (_event, { requestId }) => ({ contractVersion: 1, requestId, ok: true, data: { items } }));
   if (channel === 'game:launch') return handle(channel, (_event, { requestId, payload }) => {
     assert.equal(payload.instanceId, games[0].instanceId);
@@ -175,7 +184,24 @@ async function audit(window) {
     await wait("!document.querySelector('.account-form') && document.querySelector('.account-chooser select').value");
   } else {
     await wait("document.querySelector('.launch-controls > .primary:enabled') && document.querySelector('.player-name span')?.textContent === 'Birch_01'");
+    if (stage === 'sky' || stage === 'night') {
+      await wait("document.querySelector('.launch-instance strong')?.textContent === '山谷生存'");
+      await loaderRequested.promise;
+      await paint();
+      const labels = await run(`['.launch-instance p', '.selected-instance .tag', '.instance-item[aria-pressed=true] small']
+        .map(selector => document.querySelector(selector)?.textContent)`);
+      console.log('WORKSPACE_LOADER_UNCONFIRMED', stage, JSON.stringify(labels));
+      assert.ok(labels.every(label => label?.includes('加载器待确认') && !label.includes('原版')), 'No default loader before confirmation');
+      if (stage === 'sky') loaderGate.resolve();
+      else {
+        assert.equal(loaderReads, 1);
+        await page('tasks');
+        await click('[data-task-center] .section-heading button');
+        await page('home');
+      }
+    }
     await wait("document.querySelector('.instance-item[aria-pressed=true] strong').textContent === '山谷生存' && document.querySelector('.launch-instance p')?.textContent.includes('Fabric')");
+    await wait("document.querySelector('.instance-item:nth-child(2) small')?.textContent.includes('原版')");
     await wait("!document.querySelector('.task-pill')?.textContent.includes('正在读取')");
     // The minimal edition omits the per-instance mod task provider.
     const minimal = process.env.KNIT_WORKSPACE_EDITION === 'minimal';
