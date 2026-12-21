@@ -1,3 +1,5 @@
+import { Icon } from './Icon.js';
+import { openPreferences } from './workspace-navigation.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { installAlternativeLabel, installJavaDetail, memoryLimitDetail, MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
@@ -201,8 +203,8 @@ export function InstallPanel({ enabled, loadersEnabled, rootId, versionId, onSel
   else loaderStatus = loaderVersions.length ? 'installLoaderCompatible' : 'installLoaderEmpty';
 
   if (!enabled) return null;
-  return <div className="installation-column"><section className="card install-confirm" aria-labelledby="install-title"><h2 id="install-title">{MESSAGES.installTitle}</h2>
-    {!versionId ? <div className="empty-state"><span className="empty-glyph">↓</span><p>{MESSAGES.installPrompt}</p></div> : <><div className="selected-version">{versionId}</div>
+  return <div className="installation-column"><section className="card install-confirm" aria-labelledby="install-title"><h2 id="install-title"><Icon name="downloads" /> {MESSAGES.installTitle}</h2>
+    {!versionId ? <div className="empty-state"><span className="empty-glyph"><Icon name="cube" size={38} /></span><p>{MESSAGES.catalogDescription}</p></div> : <><div className="selected-version">{versionId}</div>
       {java ? <p role={javaSupported ? 'status' : 'alert'} className={javaSupported ? 'storage-note' : 'form-error'}>
         {installJavaDetail(java)}{!javaSupported && <> {MESSAGES.installJavaUnavailable}</>}
       </p> : requirements && 'error' in requirements ? <>
@@ -227,7 +229,9 @@ export function InstallPanel({ enabled, loadersEnabled, rootId, versionId, onSel
       <label>{MESSAGES.instanceName}<input value={displayName} disabled={busy} maxLength={80} onChange={event => { setDisplayName(event.target.value); clearSubmission(); }} /></label>
       <select aria-label={MESSAGES.isolationOn} value={loader === 'vanilla' ? isolation : 'on'} disabled={busy || loader !== 'vanilla'} onChange={event => { setIsolation(event.target.value as 'on' | 'off'); clearSubmission(); }}><option value="on">{MESSAGES.isolationOn}</option><option value="off">{MESSAGES.isolationOff}</option></select>
       {loaderVersions.length > 0 && <p className="storage-note">{MESSAGES.loaderUnverified}</p>}
-      <p className="storage-note">{MESSAGES.installHint}</p>{!rootId && <p>{MESSAGES.chooseRootFirst}</p>}
+      <p className="storage-note">{MESSAGES.installHint}</p>{!rootId && <div className="install-needs-root">
+        <p>{MESSAGES.chooseRootFirst}</p><button className="secondary" onClick={() => { openPreferences('storage'); }}>
+          <Icon name="folder" size={16} />{MESSAGES.chooseStorage}</button></div>}
       <button className="primary" disabled={!canSubmit} onClick={() => { void install(); }}>{busy ? MESSAGES.installAccepting : MESSAGES.installConfirm}</button>
     </>}{error && <p className="form-error" role="alert">{MESSAGES[error]}</p>}</section>
   </div>;

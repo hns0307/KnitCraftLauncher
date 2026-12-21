@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { Icon } from './Icon.js';
+import { openPreferences } from './workspace-navigation.js';
+import { WORKSPACE as W } from '../shared/locales/workspace.js';
 import { MESSAGES } from '../shared/locales/messages.js';
 import type { LoaderKind } from '../shared/contracts/loaders.js';
 import { useLauncher } from './launcher-state.js';
@@ -15,7 +18,8 @@ const loaderKinds: readonly LoaderKind[] = ['fabric', 'quilt', 'forge', 'neoforg
 
 /** The vanilla form stays mounted as the owner navigates or changes workbench. */
 export function LauncherDownloads({ active }: PageProps) {
-  const { has, contributions, failed, fail } = useWorkbench();
+  const { has, contributions, failed, fail, openTool } = useWorkbench();
+  const web = itemsOf(contributions, 'tab').find(item => item.group === 'center' && item.label === 'uiWebCenter' && !failed.has(item.id));
   const downloadTabs = itemsOf(contributions, 'tab').filter(item => item.group === 'downloads' && !failed.has(item.id));
   const rootId = useLauncher(state => state.rootId);
   const [tab, setTab] = useState('minecraft');
@@ -27,13 +31,17 @@ export function LauncherDownloads({ active }: PageProps) {
     return () => { window.removeEventListener('oucl:vanilla-downloads', reset); };
   }, []);
   return <>
-    <div className="tabs download-tabs">
-      <button aria-pressed={current === 'minecraft'} onClick={() => { setTab('minecraft'); }}>Minecraft</button>
+    <div className="tabs download-tabs" role="group" aria-label={MESSAGES.uiDownloads}>
+      <button aria-pressed={current === 'minecraft'} onClick={() => { setTab('minecraft'); }}><Icon name="cube" size={16} />Minecraft</button>
       {downloadTabs.map(item => <button key={item.id} aria-pressed={current === item.id}
-        onClick={() => { setTab(item.id); }}>{MESSAGES[item.label]}</button>)}
+        onClick={() => { setTab(item.id); }}><Icon name={item.label === 'uiLibrary' ? 'folder' : 'layers'} size={16} />{MESSAGES[item.label]}</button>)}
     </div>
     <div hidden={current !== 'minecraft'}>
-      <div className="download-note"><span className="source-badge">Mojang</span><p>{MESSAGES.uiVanillaDownloadHint}</p></div>
+      <div className="download-note"><span className="source-badge">Mojang</span><p>{MESSAGES.uiVanillaDownloadHint}</p>
+        {web && <button className="secondary web-import" onClick={() => { openTool(web.id); }}>
+          <Icon name="globe" size={16} />{W.webImport}<Icon name="arrow" size={14} /></button>}
+      </div>
+      {!has('catalog.v1') && <p className="panel" role="status">{W.missingCatalog}</p>}
       <div className="install-layout">
         <VersionCatalog enabled={has('catalog.v1')} selected={versionId} onSelect={setVersionId} />
         <InstallPanel enabled={has('instances.v1')} loadersEnabled={has('loaders.v1')} rootId={rootId} versionId={versionId} onSelectVersion={setVersionId}
@@ -54,6 +62,10 @@ export function LauncherTasks({ active }: PageProps) {
   const { has } = useWorkbench();
   const rootId = useLauncher(state => state.rootId);
   const page = useLauncher(state => state.page);
+  if (active && page === 'tasks' && !rootId) return <section className="panel task-placeholder empty-state">
+    <Icon name="tasks" size={36} /><h2>{W.tasks}</h2><p>{W.taskRootHint}</p>
+    <button onClick={() => { openPreferences('storage'); }}><Icon name="folder" />{MESSAGES.chooseStorage}</button>
+  </section>;
   return active ? <TaskCenter key={rootId ?? 'no-root'} focusOnEntry={page === 'tasks'} distributionExecutionEnabled={has('distribution.execute.v1')}
     resourcesEnabled={has('resources.v1')} modsEnabled={has('mods.v1')} /> : null;
 }
@@ -70,7 +82,7 @@ function LocalTools({ active }: PageProps) {
   const [selected, select] = useState<string>();
   const id = items.some(item => item.id === selected) ? selected : items[0]?.id;
   return <>
-    <div className="tabs tools-tabs">{items.map(item => <button key={item.id} aria-pressed={item.id === id}
+    <div className="tabs tools-tabs" role="group" aria-label={MESSAGES.localToolsTitle}>{items.map(item => <button key={item.id} aria-pressed={item.id === id}
       onClick={() => { select(item.id); }}>{MESSAGES[item.label]}</button>)}</div>
     {items.filter(item => item.id === id && active).map(item => {
       const Tool = item.component;
@@ -90,7 +102,9 @@ export function LauncherTools({ active }: PageProps) {
   return <>
     {active && <nav className="tabs feature-center-tabs" aria-label={MESSAGES.uiToolbox}>
       {entries.map(item => <button type="button" key={item.id} aria-pressed={current === item.id}
-        onClick={() => { openTool(item.id); }}>{MESSAGES[item.label]}</button>)}
+        onClick={() => { openTool(item.id); }}>
+        <Icon name={item.label === 'uiSkinCenter' ? 'palette' : item.label === 'uiWebCenter' ? 'globe' : item.label === 'uiAccountCenter' ? 'user' : 'tools'} size={16} />
+        {MESSAGES[item.label]}</button>)}
     </nav>}
     {entries.map(item => {
       const shown = active && current === item.id;

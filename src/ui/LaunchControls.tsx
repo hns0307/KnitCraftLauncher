@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from './Icon.js';
 import { memoryLimitDetail, MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
 import type { SessionSnapshot } from '../shared/contracts/game.js';
@@ -62,7 +63,11 @@ export function LaunchControls({ instance, accountId, current }: { instance: Ins
     } catch { setPending(false); setError('unavailable'); }
   }
   return <div className="launch-controls" data-game-state={session?.state ?? 'idle'}>
-    <button className="primary" disabled={pending || busy || recoveryBlocked || !accountId} onClick={() => { void launch(); }}>{pending ? MESSAGES.launchPreparing : session?.state === 'running' ? MESSAGES.gameRunning : MESSAGES.launchGame}</button>
+    <button className="primary" disabled={pending || busy || recoveryBlocked || !accountId} onClick={() => { void launch(); }} aria-busy={pending}>
+      {pending ? <span className="spinner" aria-hidden="true" /> : <Icon name={busy ? 'clock' : 'play'} size={20} />}
+      {pending ? MESSAGES.launchPreparing : session?.state === 'running' ? MESSAGES.gameRunning : session?.state === 'stopping'
+        ? MESSAGES.gameStopping : session?.state === 'unknown' ? MESSAGES.gameUnknown : MESSAGES.launchGame}
+    </button>
     {pending && (!session || session.state === 'exited') && <p className="storage-note" role="status">{MESSAGES.javaAutoPreparing}</p>}
     {session && !(session.state === 'exited' && (pending || error)) && <p role="status">{session.state === 'running' ? MESSAGES.gameRunning : session.state === 'stopping' ? MESSAGES.gameStopping : session.state === 'unknown' ? MESSAGES.gameUnknown : `${MESSAGES.gameExited}${session.exitCode === undefined ? '' : ` · ${MESSAGES.exitCode} ${session.exitCode}`}`}</p>}
     {session?.state === 'running' && <><p className="storage-note">{MESSAGES.gameKeepAlive}</p><label className="force-confirm"><input type="checkbox" checked={confirmed} onChange={event => { setConfirmed(event.target.checked); }} />{MESSAGES.confirmForceStop}</label><button disabled={!confirmed || pending} onClick={() => { void stop(); }}>{MESSAGES.forceStop}</button></>}

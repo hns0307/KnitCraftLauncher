@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Icon } from './Icon.js';
 import { MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
 import { DEFAULT_DOWNLOAD_PREFERENCES, isDownloadPreferences } from '../shared/contracts/download-preferences.js';
@@ -36,7 +37,7 @@ export function DownloadSettings({ enabled, mirrorEnabled = true }: { enabled: b
     } catch { setError('unavailable'); } finally { setBusy(false); }
   }
   function update(patch: Partial<DownloadPreferences>): void { draft.change({ ...preferences, ...patch }); setSaved(false); }
-  return <section className="panel settings-launch download-settings"><h2>{MESSAGES.downloadSettings}</h2>
+  return <section className="panel settings-launch download-settings" tabIndex={-1}><h2><Icon name="downloads" /> {MESSAGES.downloadSettings}</h2>
     <label className="setting-row"><strong>{MESSAGES.downloadSource}</strong><select aria-label={MESSAGES.downloadSource} disabled={!enabled || busy}
       value={preferences.source} onChange={event => update({ source: event.target.value === 'bmclapi' ? 'bmclapi' : 'official' })}>
       <option value="official">{MESSAGES.downloadOfficial}</option><option value="bmclapi" disabled={!mirrorEnabled}>{MESSAGES.downloadMirror}</option></select></label>

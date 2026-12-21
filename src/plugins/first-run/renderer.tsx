@@ -1,4 +1,5 @@
 import { openAccountSetup } from '../../ui/AccountsPanel.js';
+import { openPreferences } from '../../ui/workspace-navigation.js';
 import { FirstRunGuide } from '../../ui/FirstRunGuide.js';
 import { openMinecraftDownloads, useLauncher } from '../../ui/launcher-state.js';
 import { useWorkbench } from '../../ui/plugins/context.js';
@@ -11,7 +12,7 @@ function Guide() {
     instanceId={state.instanceId} instances={state.instances} instancesComplete={state.instancesComplete}
     enabled={has('settings.v1') && has('accounts.v1')} installEnabled={has('catalog.v1') && has('instances.v1')}
     error={state.error ?? state.rootError ?? state.profileError}
-    onOpenSettings={() => { state.setPage('settings'); }}
+    onOpenSettings={openPreferences}
     onOpenAccounts={openAccountSetup}
     onOpenInstall={openMinecraftDownloads}
     onRetry={async () => {

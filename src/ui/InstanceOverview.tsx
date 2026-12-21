@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { InstanceSummary, TaskSnapshot } from '../shared/contracts/instances.js';
 import type { SessionSnapshot } from '../shared/contracts/game.js';
+import { WORKSPACE as W } from '../shared/locales/workspace.js';
+import { Icon } from './Icon.js';
 import { MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
 import { InstanceOverviewReader, overviewIsolation, overviewSession, overviewTaskRows } from './instance-overview.js';
@@ -51,21 +53,26 @@ export function InstanceOverview({ instance, rootId, targetsEnabled, integrityEn
   const rows = overviewTaskRows(current?.rows ?? [], tasks);
   return <div className="instance-overview" data-instance-overview={instance.instanceId}>
     <dl className="instance-overview-facts">
-      <div><dt>{MESSAGES.overviewIdentity}</dt><dd><code>{instance.instanceId}</code></dd></div>
       <div><dt>{MESSAGES.overviewStatus}</dt><dd>{MESSAGES[INSTANCE_STATES[instance.state]]}</dd></div>
       <div><dt>{MESSAGES.uiIsolation}</dt><dd>{MESSAGES[overviewIsolation(instance)]}</dd></div>
-      <div><dt>{MESSAGES.overviewSession}</dt><dd>{session ? MESSAGES[session.state === 'running' ? 'gameRunning' : session.state === 'stopping' ? 'gameStopping' : session.state === 'unknown' ? 'gameUnknown' : 'gameExited'] : MESSAGES.overviewNoSession}
+      <div><dt>{MESSAGES.overviewSession}</dt><dd>{session ? MESSAGES[session.state === 'running' ? 'gameRunning' : session.state === 'stopping' ? 'gameStopping' : session.state === 'unknown' ? 'gameUnknown' : 'gameExited'] : W.noSession}
         {session?.state === 'exited' && session.exitCode !== undefined && <> · {MESSAGES.exitCode} {session.exitCode}</>}</dd></div>
     </dl>
-    <p className="storage-note">{MESSAGES.overviewJavaHint}</p>
+    <details className="instance-identity">
+      <summary>{W.identifiers}</summary>
+      <p>{MESSAGES.overviewIdentity} <code>{instance.instanceId}</code></p>
+      <p className="storage-note">{MESSAGES.overviewJavaHint}</p>
+    </details>
     {integrityEnabled && rootId && instance.state === 'ready' && (!session || session.state === 'exited')
       && <InstanceIntegrity key={identity + ':' + instance.revision} query={{ rootId, instanceId: instance.instanceId, expectedRevision: instance.revision }} />}
-    <div className="section-heading"><h4>{MESSAGES.overviewTasks}</h4><button className="secondary" onClick={onOpenTasks}>{MESSAGES.overviewTasksOpen}</button></div>
+    <div className="section-heading"><h4>{MESSAGES.overviewTasks}</h4>
+      <button className="text-button" onClick={onOpenTasks}>{MESSAGES.overviewTasksOpen}<Icon name="arrow" size={15} /></button></div>
+    <details className="instance-task-details">
+      <summary>{W.moreTasks}{rows.length > 0 && ' · ' + rows.length}</summary>
     <p className="storage-note">{MESSAGES.overviewTasksScope}</p>
     {targetsEnabled && rootId && <button className="secondary" disabled={current?.connection === 'loading'} onClick={() => { setRefresh(value => value + 1); }}>{MESSAGES.overviewRefresh}</button>}
     <p role="status" data-overview-connection={current?.connection ?? 'unavailable'}>{current?.connection === 'confirmed' ? MESSAGES.taskObservationConfirmed
       : current?.connection === 'loading' ? MESSAGES.taskObservationChecking : MESSAGES.overviewTasksUnavailable}</p>
-    {current?.error && <p className="form-error" role="alert">{MESSAGES[current.error]}</p>}
     {current?.connection === 'confirmed' && rows.length === 0 && <p>{MESSAGES.overviewNoTasks}</p>}
     {current?.partial && current.connection === 'confirmed' && <p className="storage-note">{MESSAGES.overviewTasksPartial}</p>}
     {rows.length > 0 && <ul className="instance-overview-tasks">{rows.map(row => <li key={row.task.taskId} data-task-id={row.task.taskId} data-task-state={row.task.state}>
@@ -73,5 +80,7 @@ export function InstanceOverview({ instance, rootId, targetsEnabled, integrityEn
       <small><code>{row.task.taskId}</code></small>
       {row.task.error && <p className="form-error">{MESSAGES[row.task.error.messageKey]}</p>}
     </li>)}</ul>}
+    </details>
+    {current?.error && <p className="form-error" role="alert">{MESSAGES[current.error]}</p>}
   </div>;
 }

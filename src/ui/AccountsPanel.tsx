@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { MESSAGES } from '../shared/locales/messages.js';
 import type { MessageKey } from '../shared/locales/messages.js';
+import { WORKSPACE as W } from '../shared/locales/workspace.js';
 import { useLauncher } from './launcher-state.js';
 
 const ACCOUNT_SETUP_EVENT = 'oucl:account-setup';
@@ -18,6 +19,8 @@ export function AccountsPanel({ enabled, onManage }: { enabled: boolean; onManag
   const [saving, setSaving] = useState(false); const [error, setError] = useState<MessageKey>(); const request = useRef<string | undefined>(undefined);
   const accountPicker = useRef<HTMLSelectElement>(null);
   const nicknameInput = useRef<HTMLInputElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const formId = useId();
   const gameNameHintId = useId();
   const gameNameErrorId = useId();
   const displayName = nickname.trim();
@@ -41,18 +44,24 @@ export function AccountsPanel({ enabled, onManage }: { enabled: boolean; onManag
     setSaving(true); setError(undefined); request.current ??= crypto.randomUUID();
     try {
       const result = await window.oucl.createOfflineAccount(request.current, { displayName, gameName });
-      if (result.ok) { await refreshProfiles(); selectAccount(result.data.account.accountId); request.current = undefined; setExpanded(false); setNickname(''); setGameName(''); }
+      if (result.ok) { await refreshProfiles(); selectAccount(result.data.account.accountId); request.current = undefined; setExpanded(false); setNickname(''); setGameName('');
+        if (!accountPicker.current?.closest('[hidden]')) accountPicker.current?.focus();
+      }
       else { setError(result.error.messageKey); if (result.error.code !== 'TIMEOUT') request.current = undefined; }
     } catch { setError('unavailable'); } finally { setSaving(false); }
   }
-  return <div className="account-chooser"><label className="field-label">{MESSAGES.accountSelect}<select ref={accountPicker} disabled={!enabled} aria-label={MESSAGES.accountSelect} value={selected?.accountId ?? ''} onChange={e => { selectAccount(e.target.value || undefined); }}>
+  return <div className="account-chooser"><label className="field-label">{W.chooseProfile}<select ref={accountPicker} disabled={!enabled} aria-label={W.chooseProfile} value={selected?.accountId ?? ''} onChange={e => { selectAccount(e.target.value || undefined); }}>
     {!selected && <option value="" disabled>{accounts.length ? MESSAGES.accountPlaceholder : MESSAGES.accountEmpty}</option>}
     {accounts.map(a => <option key={a.accountId} value={a.accountId} disabled={!a.ready}>{a.displayName} · {a.gameName || MESSAGES.uiMicrosoft}</option>)}
-    </select></label><button className="text-button" disabled={!enabled} aria-expanded={expanded} onClick={() => { setExpanded(!expanded); }}>{MESSAGES.uiAddAccount}</button>
+    </select></label><button ref={addButton} className="text-button" disabled={!enabled} aria-expanded={expanded} aria-controls={expanded ? formId : undefined} onClick={() => { setExpanded(!expanded); }}>{MESSAGES.uiAddAccount}</button>
     {accountId && !selected?.ready && <p role="status">{MESSAGES.selectedAccountUnavailable}</p>}
     {profileError && <p role="status">{MESSAGES.onlineAccountReadIncomplete}</p>}
     {onManage && <button className="text-button" onClick={onManage}>{MESSAGES.uiAccountCenter}</button>}
-    {expanded && <form className="account-form" onSubmit={e => { e.preventDefault(); void create(); }}>
+    {expanded && <form id={formId} className="account-form" onKeyDown={event => {
+      if (event.key === 'Escape' && !event.nativeEvent.isComposing && !saving) {
+        event.preventDefault(); setExpanded(false); addButton.current?.focus();
+      }
+    }} onSubmit={e => { e.preventDefault(); void create(); }}>
       <label>{MESSAGES.accountNickname}<input ref={nicknameInput} autoFocus maxLength={80} value={nickname} onChange={e => { setNickname(e.target.value); request.current = undefined; }} /></label>
       <label>{MESSAGES.accountGameName}
         <input maxLength={16} value={gameName} aria-invalid={showGameNameError}
