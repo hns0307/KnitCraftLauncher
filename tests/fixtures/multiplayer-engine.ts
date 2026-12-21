@@ -10,7 +10,7 @@ export const BrowserWindow = { fromWebContents: () => ({}) };
 export const dialog = { showOpenDialog: async () => ({ canceled: false, filePaths: ['fixture.zip'] }) };
 export const simulation = {
   gamePort: 0, gateway: 0, connected: true, starts: 0, stops: 0,
-  running: new Set<'host' | 'guest'>(),
+  running: new Map<'host' | 'guest', () => void>(),
 };
 
 /** Two synthetic LAN interfaces for address selection only. All real sockets bind to loopback. */
@@ -37,10 +37,10 @@ export async function startEngine(_helper: string, _directory: string, _name: st
   const host = role === 'host';
   if (host) simulation.gateway = invitation.gateway;
   if (simulation.running.has(role) || invitation.gateway !== simulation.gateway) throw new Error('Unexpected fixture route');
-  simulation.running.add(role);
   simulation.starts++;
   let exit!: () => void;
   const ended = new Promise<void>(resolve => { exit = resolve; });
+  simulation.running.set(role, exit);
   const config = parse(toml);
   const hostAddress = '198.51.100.' + invitation.roomSubnet;
   const guestAddress = '198.51.100.' + (invitation.roomSubnet === 1 ? 2 : 1);

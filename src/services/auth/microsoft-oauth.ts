@@ -77,28 +77,31 @@ export class MicrosoftOAuth {
     });
     server.maxConnections = 8;
     server.setTimeout(5000, socket => { socket.destroy(); });
-    const cancel = (): void => { rejectCode(new MicrosoftError('CANCELLED')); };
+    // MSAL and the system browser cannot be interrupted. Stop awaiting them and ignore late replies.
+    let cancel!: () => void;
+    const cancelled = new Promise<never>((_, reject) => { cancel = () => reject(new MicrosoftError('CANCELLED')); });
+    const wait = <T>(operation: Promise<T>) => Promise.race([operation, cancelled]);
     signal.addEventListener('abort', cancel, { once: true });
     try {
       signal.throwIfAborted();
       server.listen({ host: '127.0.0.1', port: 0 });
-      await once(server, 'listening', { signal });
+      await wait(once(server, 'listening'));
       const bound = server.address();
       if (!bound || typeof bound === 'string') throw new MicrosoftError('SIGN_IN');
       trustedAuthority = 'localhost:' + bound.port;
       const redirectUri = 'http://' + trustedAuthority + CALLBACK;
-      const url = new URL(await app.getAuthCodeUrl({
+      const url = new URL(await wait(app.getAuthCodeUrl({
         redirectUri, scopes: SCOPES, state, codeChallenge: challenge, codeChallengeMethod: 'S256',
         responseMode: 'query', prompt: 'select_account',
-      }));
+      })));
       if (url.origin !== 'https://login.microsoftonline.com' || url.pathname !== '/consumers/oauth2/v2.0/authorize') {
         throw new MicrosoftError('SIGN_IN');
       }
       signal.throwIfAborted();
-      await this.openBrowser(url.href);
-      const code = await callback;
+      await wait(this.openBrowser(url.href));
+      const code = await wait(callback);
       signal.throwIfAborted();
-      const result = await app.acquireTokenByCode({ code, redirectUri, scopes: SCOPES, codeVerifier: verifier });
+      const result = await wait(app.acquireTokenByCode({ code, redirectUri, scopes: SCOPES, codeVerifier: verifier }));
       signal.throwIfAborted();
       if (!result?.account?.homeAccountId || !result.accessToken) throw new MicrosoftError('SIGN_IN');
       return { accessToken: result.accessToken, homeAccountId: result.account.homeAccountId, cache: app.getTokenCache().serialize() };
